@@ -1,6 +1,6 @@
 (() => {
 "use strict";
-const FEATURE_VERSION = "3.4.192";
+const FEATURE_VERSION = "3.4.197";
 
 function taskEditorProgressOnlyChange(previous, next) {
   // Keep this wire-field contract in parity with the Edge classifier (tested).
@@ -237,10 +237,6 @@ async function saveTaskRecord(record, fileInput, draftAttachments, progressRepor
           deadlineExtensionRequestedAt: preparedRecord.deadlineExtensionRequestedAt || "",
           deadlineExtensionRequestedById: preparedRecord.deadlineExtensionRequestedById || "",
           deadlineExtensionRequestedByName: preparedRecord.deadlineExtensionRequestedByName || "",
-          deadlineExtensionReviewedAt: preparedRecord.deadlineExtensionReviewedAt || "",
-          deadlineExtensionReviewedById: preparedRecord.deadlineExtensionReviewedById || "",
-          deadlineExtensionReviewedByName: preparedRecord.deadlineExtensionReviewedByName || "",
-          deadlineExtensionReviewNote: preparedRecord.deadlineExtensionReviewNote || "",
           blockerStatus: preparedRecord.blockerStatus,
           blockerNote: preparedRecord.blockerNote,
         }

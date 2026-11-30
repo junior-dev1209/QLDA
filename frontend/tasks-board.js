@@ -1,6 +1,6 @@
 (() => {
 "use strict";
-const FEATURE_VERSION = "3.4.192";
+const FEATURE_VERSION = "3.4.197";
 
 let pendingVisibleLimit = 0;
 let serverPages = null;
