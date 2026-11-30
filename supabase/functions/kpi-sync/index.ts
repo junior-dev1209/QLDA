@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.107.0";
 import { gpmbWorkflowTemplate } from "./gpmb-workflow-template.ts";
-import { createTaskStorageProbe, createTaskRecordGateway, createTaskCommitLane, taskCommandRetryDelay } from "./task-storage.ts";
+import { createTaskStorageProbe, createTaskRecordGateway, createTaskCommitLane, taskCommandRetryDelay, type TaskCreateArrayProjection } from "./task-storage.ts";
 import { cloneTaskDependencyContext, runTaskDependencyRules, appendTaskCommandActivity, appendTaskCommandNotification, taskRecurrenceActivityRows, TaskMetadataRequired, guardTaskColdMetadata, unwrapTaskColdMetadata, ordinaryDependencyTask } from "./task-command-dependencies.ts";
 import { createIdentityLookup } from "./task-identity-index.ts";
 import { createProjectionTableResolver } from "./projection-table.ts";
@@ -25,7 +25,7 @@ const presenceWindowMs = 2 * 60 * 1000;
 const sessionLastSeenUpdateIntervalMs = 45 * 1000;
 const usageHistoryMonths = 12;
 const loginEventRetentionDays = 400;
-const deploymentVersion = "2026.11.25.7";
+const deploymentVersion = "2026.11.27.1";
 const lunaAnnouncementTopic = "luna-system-announcements";
 const lunaAiApiKey = Deno.env.get("OPENAI_API_KEY") || "";
 const lunaAiModel = Deno.env.get("OPENAI_MODEL") || "gpt-6-luna";
@@ -130,6 +130,7 @@ type StateSnapshot = {
   coldProjected?: boolean;
   appendProjected?: boolean;
   arrayBaseHashes?: Record<string, string>;
+  createArrayProjection?: TaskCreateArrayProjection;
 };
 type StateMetadata = Omit<StateSnapshot, "state">;
 
@@ -1182,14 +1183,15 @@ function repairSnapshotMetadata(state: JsonRecord): number {
   return purgeRetiredLegacyTasks(state) + changed;
 }
 
-async function commandSnapshot(taskId: string, before?: StateSnapshot, allowCold = false, allowAppend = false): Promise<StateSnapshot | null> {
-  let result = before?.partialTaskIds && !before.coldProjected ? await taskRecords.readRetrySnapshot(taskId, before) : null;
+async function commandSnapshot(taskId: string, before?: StateSnapshot, allowCold = false, allowAppend = false, creating = false): Promise<StateSnapshot | null> {
+  let result = creating ? await taskRecords.readCreateSnapshot(taskId)
+    : before?.partialTaskIds && !before.coldProjected ? await taskRecords.readRetrySnapshot(taskId, before) : null;
   if (result?.error) throw result.error;
   if (!result?.data) result = await taskRecords.readCommandSnapshot(taskId, !before?.partialTaskIds, allowCold, allowAppend);
   if (result.error) throw result.error;
   if (!result.data) return null;
   const row = result.data as { revision: number; updated_at: string; state: JsonRecord; source_mode: string;
-    task_versions: Record<string, number>; full_task_ids: string[]; checkpoint_epoch?: number; metadata_epoch?: number; cold_projected?: boolean; append_projected?: boolean; array_base_hashes?: Record<string, string> };
+    task_versions: Record<string, number>; full_task_ids: string[]; checkpoint_epoch?: number; metadata_epoch?: number; cold_projected?: boolean; append_projected?: boolean; array_base_hashes?: Record<string, string>; create_array_projection?: TaskCreateArrayProjection };
   if (!validState(row.state)) throw new Error("Invalid task write state.");
   initializeSnapshotCollections(row.state);
   // Legacy repair may touch arbitrary rows; never commit a projected repair.
@@ -1200,13 +1202,14 @@ async function commandSnapshot(taskId: string, before?: StateSnapshot, allowCold
     if (repairSnapshotMetadata({ ...clone(roots), tasks })) return null;
   }
   const fullIds = new Set(row.full_task_ids);
-  return { revision: Number(row.revision), updatedAt: String(row.updated_at || ""), state: row.cold_projected ? guardTaskColdMetadata(row.state, taskId) : row.state,
+  return { revision: Number(row.revision), updatedAt: String(row.updated_at || ""), state: row.cold_projected ? guardTaskColdMetadata(row.state, taskId, creating) : row.state,
     sourceMode: row.source_mode, taskVersions: row.task_versions,
     ...(row.checkpoint_epoch === undefined ? {} : { checkpointEpoch: row.checkpoint_epoch }),
     ...(row.metadata_epoch === undefined ? {} : { metadataEpoch: row.metadata_epoch }),
     ...(row.cold_projected ? { coldProjected: true } : {}),
     ...(row.append_projected ? { appendProjected: true } : {}),
     ...(row.array_base_hashes ? { arrayBaseHashes: row.array_base_hashes } : {}),
+    ...(row.create_array_projection ? { createArrayProjection: row.create_array_projection } : {}),
     partialTaskIds: new Set(records(row.state, "tasks").map(recordId).filter((id) => !fullIds.has(id))) };
 }
 
@@ -1502,8 +1505,12 @@ function isPersonnelAccount(account: JsonRecord): boolean {
 
 function linkedPersonForAccount(state: JsonRecord, account: JsonRecord | undefined): JsonRecord | undefined {
   if (!account) return undefined;
-  const direct = personForId(state, String(account.personId || "").trim());
+  const direct = personForId(state, String(account.personId || account.person_id || "").trim());
   if (direct) return direct;
+  if (!account.personId && !account.person_id) {
+    const sameId = personForId(state, recordId(account));
+    if (sameId) return sameId;
+  }
   if (!isPersonnelAccount(account)) return undefined;
 
   const accountKeys = new Set(
@@ -2542,7 +2549,7 @@ function taskNotificationParticipantLookup(state: JsonRecord): (participant: str
   const accountsByPerson = new Map<string, string[]>();
   records(state, "accounts").forEach((account) => {
     if (Boolean(account.disabled)) return;
-    const personId = String(account.personId || "");
+    const personId = accountPersonId(state, account);
     const ids = accountsByPerson.get(personId) || [];
     ids.push(recordId(account));
     accountsByPerson.set(personId, ids);
@@ -2637,8 +2644,20 @@ function notificationFeedForAccount(state: JsonRecord, account: JsonRecord): Jso
 }
 
 function notificationSourceIsKnownForAccount(state: JsonRecord, account: JsonRecord, sourceId: string): boolean {
-  const context = taskDeadlineNoticeContext(state, account);
-  return records(state, "tasks").some((task) => recordId(taskDeadlineNotificationForAccount(state, account, task, context)) === sourceId);
+  // A reminder may be acknowledged after its Task has just been completed.
+  // Verify ownership and the original deadline, not whether it is still displayed.
+  const today = vietnamDateKey();
+  const participants = taskNotificationParticipantLookup(state);
+  return records(state, "tasks").some((task) => {
+    const due = String(task.due || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(due) && due <= today
+      && sourceId === `task-deadline:${recordId(task)}:${due}`
+      && taskNotificationRecipientAccountIds(state, task, participants).includes(recordId(account));
+  });
+}
+
+function notificationAcknowledgementId(accountId: string, sourceId: string): string {
+  return `notification-ack:${encodeURIComponent(accountId)}:${encodeURIComponent(sourceId)}`;
 }
 
 function notificationAcknowledgementIsValid(state: JsonRecord, actor: JsonRecord, previous: JsonRecord | undefined, next: JsonRecord): boolean {
@@ -2658,7 +2677,7 @@ function notificationAcknowledgementIsValid(state: JsonRecord, actor: JsonRecord
   if (!Object.keys(next).every((field) => notificationAcknowledgementFields.includes(field))) return false;
   const sourceId = String(next.sourceNotificationId || "").trim();
   return Boolean(sourceId)
-    && String(next.id || "") === `notification-ack:${sourceId}`
+    && [notificationAcknowledgementId(actorId, sourceId), `notification-ack:${sourceId}`].includes(String(next.id || ""))
     && notificationSourceIsKnownForAccount(state, actor, sourceId);
 }
 
@@ -3985,9 +4004,12 @@ function taskVisibilityFilter(state: JsonRecord, account: JsonRecord, lookup = t
   const departmentScoped = hasDepartmentManagement(account) || accountRole(account) === "section_head";
   const departmentId = departmentScoped ? accountDepartmentId(state, account) : "";
   const personId = departmentScoped ? "" : accountPersonId(state, account);
+  const participantIds = departmentScoped ? [] : [...new Set([personId,
+    String(account.personId || account.person_id || ""), recordId(account)]
+    .filter(Boolean).map((id) => String(lookup(id)?.id || id)))];
   return (task) => (gpmbAllowed && gpmbWorkflowManagedTask(task)) || (departmentScoped
     ? taskHasParticipantInDepartment(state, task, departmentId, lookup)
-    : taskParticipant(state, task, personId, lookup));
+    : participantIds.some((id) => taskParticipant(state, task, id, lookup)));
 }
 
 function taskIsVisibleToAccount(state: JsonRecord, account: JsonRecord, task: JsonRecord): boolean {
@@ -4535,6 +4557,28 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
       }
       const serverValue = collection === "accounts" && previous ? sanitizedAccount(previous) : previous;
       let candidate = value;
+      if (collection === "notifications" && candidate.notificationType === "acknowledgement") {
+        const sourceId = String(candidate.sourceNotificationId || "").trim();
+        const canonicalId = notificationAcknowledgementId(recordId(actor), sourceId);
+        if (String(candidate.recipientAccountId || "") !== recordId(actor)
+          || ![canonicalId, `notification-ack:${sourceId}`].includes(id)) {
+          denied.push({ scope: collection, id, reason: "Invalid notification acknowledgement." });
+          return;
+        }
+        id = canonicalId;
+        candidate = { ...candidate, id };
+        previous = values.get(id);
+        if (!notificationAcknowledgementIsValid(next, actor, previous, candidate)) {
+          denied.push({ scope: collection, id, reason: "Invalid notification acknowledgement." });
+          return;
+        }
+        // Read/dismiss updates commute within one recipient. An old tab must
+        // neither clear a dismissal nor overwrite another recipient's row.
+        candidate = { ...candidate, readAt: candidate.readAt || previous?.readAt || "",
+          dismissedAt: candidate.dismissedAt || previous?.dismissedAt || "" };
+        if (!sameJson(previous, candidate)) { values.set(id, clone(candidate)); changed += 1; }
+        return;
+      }
       if (
         collection === "activityLog"
         && String(candidate.action || "") === "Tự tạo định kỳ"
@@ -5449,11 +5493,14 @@ async function updateWithRetry(actorId: string, patch: StatePatch, command?: Tas
   let requireMetadata = false;
   let retryBaseline: StateSnapshot | undefined;
   for (let attempt = 0; attempt < 8; attempt += 1) {
+    const creatingTask = command?.creating ? patch.collections?.tasks?.upserts?.[0]?.value : null;
+    const compactCreate = command?.creating && !requireMetadata && ordinaryDependencyTask(creatingTask || undefined)
+      && (!creatingTask?.dependencyIds || (Array.isArray(creatingTask.dependencyIds) && !creatingTask.dependencyIds.length))
+      && Array.isArray(creatingTask?.progressReports) && Array.isArray(creatingTask?.attachments);
     const current = (command && !requireComplete ? await commandSnapshot(command.taskId, retryBaseline,
       command.command === "update-progress" && !requireMetadata && allowCold,
-      command.command === "update-progress" && !requireMetadata && allowCold && command.compactResponse === true) : null) || await snapshot();
-    const creatingTask = command?.creating ? patch.collections?.tasks?.upserts?.[0]?.value : null;
-    if (command?.creating && current.partialTaskIds && !requireMetadata && !requireComplete
+      command.command === "update-progress" && !requireMetadata && allowCold && command.compactResponse === true, Boolean(compactCreate)) : null) || await snapshot();
+    if (command?.creating && !current.coldProjected && current.partialTaskIds && !requireMetadata && !requireComplete
       && Array.isArray(creatingTask?.progressReports) && Array.isArray(creatingTask?.attachments)) {
       current.state = guardTaskColdMetadata(current.state, command.taskId, true);
       current.coldProjected = true;
@@ -5488,11 +5535,12 @@ async function updateWithRetry(actorId: string, patch: StatePatch, command?: Tas
           return { snapshot: current, denied: [{ scope: "tasks", id: command.taskId, reason: "Record changed by another user." }], changed: 0 };
         }
       }
-      const executePatch = () => command?.command === "update-progress" && current.partialTaskIds
+      const executePatch = () => command && (current.createArrayProjection || command.command === "update-progress") && current.partialTaskIds
         ? runTaskDependencyRules(current.state, (state) => applyPatch(state, actor, patch), command.taskId)
         : { result: applyPatch(current.state, actor, patch), isolated: false };
       let execution = executePatch();
       if (current.appendProjected && !execution.isolated) throw new TaskMetadataRequired("Complete roots are required for unscoped Task rules.");
+      if (current.createArrayProjection && !execution.isolated) throw new TaskMetadataRequired("Complete arrays are required for unscoped creation rules.");
       let result = execution.result;
       if (current.partialTaskIds && !current.coldProjected) {
         const oldTasks = new Map(records(current.state, "tasks").map((task) => [recordId(task), task]));
@@ -5559,7 +5607,7 @@ async function updateWithRetry(actorId: string, patch: StatePatch, command?: Tas
           p_command_id: command.commandId, p_command_name: command.command, p_request_hash: command.requestHash,
           p_next_state: result.state,
         }, current.state, current.partialTaskIds, execution.isolated ? { versions: current.taskVersions, sourceMode: current.sourceMode,
-          reads: "reads" in execution ? execution.reads : undefined, cold: current.coldProjected, append: current.appendProjected } : undefined, current.arrayBaseHashes)
+          reads: "reads" in execution ? execution.reads : undefined, cold: current.coldProjected, append: current.appendProjected } : undefined, current.arrayBaseHashes, current.createArrayProjection)
         : await commitSharedState({ expected_revision: current.revision, next_state: result.state }, actorId, sessionHash);
       if (error?.code === "KPA01") throw new AuthenticationRequiredError("Authentication required.");
       if (error?.code === "KPC01") throw new TaskCommandConflictError(error.message);
@@ -6672,6 +6720,7 @@ Deno.serve(async (request) => {
         recordProjection,
         releaseUpdates: false,
         calendarEvents: true,
+        taskActivityReceipts: "task-activity-receipt-v1",
         notifications: true,
         recurringTaskCleanup: true,
         lunaBroadcast: true,
@@ -7329,6 +7378,33 @@ Deno.serve(async (request) => {
       const body = await readJsonPayload(request);
       if (!validPatch(body?.patch)) return json(request, { error: "Invalid mutation payload." }, 422);
       if (current.revision <= 0) return json(request, { error: "Central data is not initialized. Restore a verified JSON backup as Admin." }, 409);
+      const activity = body.patch.collections?.activityLog;
+      const ownTaskActivities = current.sourceMode === "record-primary" && !(body.patch.fields || []).length
+        && Object.keys(body.patch.collections || {}).length === 1 && !activity?.deletes?.length
+        && Array.isArray(activity?.upserts) && activity.upserts.length > 0 && activity.upserts.length <= 100
+        && activity.upserts.every((entry: MutationEntry) => entry.baseValue == null && isRecord(entry.value)
+          && recordId(entry.value) === String(entry.id) && entry.value.actorId === accountId
+          && entry.value.module === "Công việc" && entry.value.targetType === "task" && Boolean(entry.value.targetId));
+      if (ownTaskActivities) {
+        const result = await admin.rpc("kpi_append_task_activity", { p_actor_id: accountId,
+          p_session_hash: await sha256(request.headers.get("x-kpi-session") || ""),
+          p_activities: activity!.upserts!.map((entry: MutationEntry) => entry.value) });
+        if (result.error?.code === "KPA01") return json(request, { error: "Authentication required." }, 401);
+        if (result.error?.code === "KPA02") return json(request, { error: result.error.message }, 409);
+        if (result.error) throw result.error;
+        const saved = Array.isArray(result.data) ? result.data[0] : null;
+        if (!saved || !Array.isArray(saved.activities)) throw new Error("Task activity append was not acknowledged.");
+        if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
+        if (body.responseMode === "task-activity-receipt-v1") return json(request, {
+          ok: true, protocol: "task-activity-receipt-v1", revision: Number(saved.next_revision),
+          activities: saved.activities, denied: [],
+        });
+        const complete = await snapshot(false);
+        const actor = accountForId(complete.state, accountId);
+        if (!actor || Boolean(actor.disabled)) return json(request, { error: "Authentication required." }, 401);
+        return json(request, { revision: complete.revision, updatedAt: complete.updatedAt,
+          state: visibleState(complete.state, actor), denied: [] });
+      }
       const create = taskCreationUpsert(body.patch);
       if (create) await admitTaskRequest(true);
       const source = create && !current.sourceMode ? await taskQueryContext(String(create.id)) : null;

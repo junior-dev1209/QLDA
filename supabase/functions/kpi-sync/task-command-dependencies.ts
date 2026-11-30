@@ -156,7 +156,7 @@ export function unwrapTaskColdMetadata(state: DependencyState, required = false)
 export function runTaskDependencyRules<T extends { state: DependencyState }>(state: DependencyState, run: (state: DependencyState) => T, taskId?: string): { result: T; isolated: boolean; reads?: TaskFieldReads } {
   const inherited = dependencyContext(state), projection = inherited?.projection, raw = projection ? inherited!.raw : state;
   const carry = (context: DependencyContext) => projection ? guardTaskDependencies(context.raw, undefined, { invalid: false }, projection, false) : context.raw;
-  if (taskId && ordinaryDependencyTask((Array.isArray(state.tasks) ? state.tasks : []).find((task) => dependencyObject(task) && task.id === taskId))) {
+  if (taskId && (projection?.creating || ordinaryDependencyTask((Array.isArray(state.tasks) ? state.tasks : []).find((task) => dependencyObject(task) && task.id === taskId)))) {
     const trace: TaskReadTrace = { taskId, reads: Object.create(null) };
     try {
       const result = run(guardTaskDependencies(raw, trace, { invalid: false }, projection));

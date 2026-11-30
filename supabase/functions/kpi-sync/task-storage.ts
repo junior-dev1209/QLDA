@@ -100,6 +100,38 @@ export function taskRootArrayWire(before: Record<string, unknown>, after: Record
   return packed;
 }
 
+export type TaskCreateArrayProjection = {
+  version: number;
+  activityLog: { length: number; base_hash: string };
+  notifications: { length: number; acknowledgements: number; base_hash: string };
+};
+export function taskCreateArrayWire(before: Record<string, unknown>, after: Record<string, unknown>, projection: TaskCreateArrayProjection) {
+  const audit = before.activityLog, nextAudit = after.activityLog, notifications = after.notifications;
+  if (!Array.isArray(audit) || !Array.isArray(nextAudit) || !Array.isArray(before.notifications) || before.notifications.length
+    || !Array.isArray(notifications) || notifications.length > 3000) throw new TaskMetadataRequired('Complete Task array context is required.');
+  const ids = new Set(audit.map(row=>row?.id));
+  if (ids.size !== audit.length || audit.some(row=>!row?.id)) throw new TaskMetadataRequired('Invalid projected Task audit.');
+  const appended = nextAudit.filter(row=>!ids.has(row?.id));
+  if (appended.some(row=>!row?.id) || new Set(nextAudit.map(row=>row?.id)).size !== nextAudit.length
+    || JSON.stringify([...audit,...appended].slice(-5000)) !== JSON.stringify(nextAudit)
+    || notifications.some(row=>!row?.id || row.notificationType !== 'event')) {
+    throw new TaskMetadataRequired('Non-append Task effects require complete arrays.');
+  }
+  const state = {...after}; delete state.notifications; delete state.activityLog;
+  const auditStart = Math.max(0,projection.activityLog.length+appended.length-5000);
+  const ack = projection.notifications.acknowledgements;
+  const events = projection.notifications.length-ack;
+  const eventStart = Math.max(0,events+notifications.length-3000);
+  return {state,patches:{
+    activityLog:{base_hash:projection.activityLog.base_hash,parts:[
+      ...(auditStart<projection.activityLog.length ? [[auditStart,projection.activityLog.length-auditStart]] : []),
+      ...appended.slice(-5000).map(value=>({value}))]},
+    notifications:{base_hash:projection.notifications.base_hash,parts:notifications.length ? [
+      ...(ack ? [[0,ack]] : []), ...(eventStart<events ? [[ack+eventStart,events-eventStart]] : []),
+      ...notifications.map(value=>({value}))] : projection.notifications.length ? [[0,projection.notifications.length]] : []}
+  }};
+}
+
 // SQL already serializes these commits. Avoid sending competing large proofs
 // from the same worker; this queue grants no authority and retains no result.
 export function createTaskCommitLane(maxPending = 16, maxWaitMs = 20_000, concurrency = 1) {
@@ -172,6 +204,45 @@ export function createTaskRecordGateway(database: TaskStoreCallbacks, initialReu
   let appendCheckpointReady = false;
   let appendCheckpointUnavailableUntil = 0;
   let metadataWireReady = false, metadataWireUnavailableUntil = 0, deltaWireReady = false;
+  let createArrayReady = false, createArrayUnavailableUntil = 0;
+  async function readCreateSnapshot(taskId: string): Promise<TaskStoreResult | null> {
+    if (!initialReuse?.wire || (!createArrayReady && initialReuse.now()<createArrayUnavailableUntil)) return null;
+    const result = await database.rpc('kpi_task_create_array_context',{p_task_id:taskId});
+    if (result.error) {
+      if (!createArrayReady && ['42883','PGRST202'].includes(String(result.error.code))) {
+        createArrayUnavailableUntil=initialReuse.now()+initialReuse.ttlMs; return null;
+      }
+      return result;
+    }
+    const row=Array.isArray(result.data)&&result.data.length===1 ? result.data[0] as Record<string,unknown> : null;
+    const integer=(value:unknown,min:number,max:number)=>Number.isSafeInteger(value)&&Number(value)>=min&&Number(value)<=max;
+    if (!row || typeof row.eligible!=='boolean' || !integer(Number(row.revision),1,Number.MAX_SAFE_INTEGER)
+      || !['snapshot','record-primary'].includes(String(row.source_mode)) || typeof row.updated_at!=='string'
+      || !Number.isFinite(Date.parse(row.updated_at)) || JSON.stringify(row.cold_fields)!==JSON.stringify(taskColdFields)) {
+      throw new Error('Invalid Task creation array context.');
+    }
+    createArrayReady=true;
+    if (!row.eligible) {
+      if(row.state!==null||row.task_versions!==null||row.full_task_ids!==null||row.create_array_projection!==null) throw new Error('Invalid ineligible creation context.');
+      return null;
+    }
+    const state=row.state as Record<string,unknown>, versions=row.task_versions as Record<string,number>;
+    const projection=row.create_array_projection as TaskCreateArrayProjection;
+    if (row.source_mode!=='record-primary' || !state || !Array.isArray(state.tasks) || !versions || typeof versions!=='object' || Array.isArray(versions)
+      || JSON.stringify(row.full_task_ids)!=='[]' || Object.keys(versions).length!==state.tasks.length
+      || new Set(state.tasks.map(task=>task?.id)).size!==state.tasks.length
+      || state.tasks.some(task=>!task || typeof task.id!=='string' || !task.id || task.id===taskId
+        || !integer(Number(versions[task.id]),1,Number.MAX_SAFE_INTEGER) || Object.keys(task).some(key=>!(taskColdFields as readonly string[]).includes(key)))
+      || !Array.isArray(state.notifications) || state.notifications.length || !Array.isArray(state.activityLog)
+      || state.activityLog.some(row=>!row || typeof row!=='object' || row.action!=='Tự tạo định kỳ')
+      || projection?.version!==1 || !integer(projection.activityLog?.length,0,10000)
+      || !integer(projection.notifications?.length,0,10000) || !integer(projection.notifications?.acknowledgements,0,projection.notifications.length)
+      || ![projection.activityLog.base_hash,projection.notifications.base_hash].every(hash=>/^[a-f0-9]{64}$/.test(hash))) {
+      throw new Error('Incomplete Task creation array proof.');
+    }
+    protocolReady=true;
+    return {data:{...row,cold_projected:true},error:null};
+  }
   async function readColdSnapshot(taskId: string, append = false): Promise<TaskStoreResult | null> {
     if (!initialReuse?.cold || (!coldProtocolReady && initialReuse.now() < coldUnavailableUntil)) return null;
     if (append && !appendProtocolReady && initialReuse.now() < appendUnavailableUntil) return readColdSnapshot(taskId);
@@ -523,7 +594,7 @@ export function createTaskRecordGateway(database: TaskStoreCallbacks, initialReu
       { ...params, ...(protocolReady ? { p_actor_id: actorId, p_session_hash: sessionHash } : {}) });
     return result as { data: Record<string, unknown>[] | null; error: TaskStoreResult["error"] };
   }
-  async function commitTaskCommand(params: Record<string, unknown>, before?: Record<string, unknown>, partialTaskIds?: ReadonlySet<string>, dependency?: { versions?: Record<string, number>; sourceMode?: string; reads?: TaskFieldReads; cold?: boolean; append?: boolean }, arrayBaseHashes?: Record<string, string>) {
+  async function commitTaskCommand(params: Record<string, unknown>, before?: Record<string, unknown>, partialTaskIds?: ReadonlySet<string>, dependency?: { versions?: Record<string, number>; sourceMode?: string; reads?: TaskFieldReads; cold?: boolean; append?: boolean }, arrayBaseHashes?: Record<string, string>, createArrayProjection?: TaskCreateArrayProjection) {
     // A busy lock has not evaluated or written this command. Reuse its exact
     // envelope; SQL rechecks authentication, versions and dependencies on retry.
     async function commitRpc(name: string, body: Record<string, unknown>): Promise<TaskStoreResult> {
@@ -621,6 +692,15 @@ export function createTaskRecordGateway(database: TaskStoreCallbacks, initialReu
         p_task_deletes: deletes,
         p_task_order: taskOrder,
       };
+      if (createArrayProjection) {
+        if (params.p_expected_task_version!==0 || params.p_command_name!=='save-task' || oldById.has(String(params.p_task_id))
+          || deletes.length || upserts.length!==1 || upserts[0].id!==params.p_task_id
+          || taskOrder.length!==previous.length+1 || taskOrder.at(-1)!==params.p_task_id
+          || previous.some((task,index)=>taskOrder[index]!==task.id)) throw new TaskMetadataRequired('Complete creation delta is required.');
+        const packed=taskCreateArrayWire(before,shared,createArrayProjection);
+        return await commitRpc('kpi_commit_task_delta_wire',{...deltaParams,p_next_state:packed.state,p_array_patches:packed.patches}) as {
+          data:Record<string,unknown>[]|null;error:TaskStoreResult['error']};
+      }
       const wire = taskRootArrayWire(before, shared, arrayBaseHashes);
       let delta: TaskStoreResult | undefined;
       if (wire) {
@@ -637,5 +717,5 @@ export function createTaskRecordGateway(database: TaskStoreCallbacks, initialReu
     const result = await database.rpc(protocolReady ? "kpi_commit_record_task_command" : "kpi_commit_task_command", params);
     return result as { data: Record<string, unknown>[] | null; error: TaskStoreResult["error"] };
   }
-  return { readSnapshot, readCommandSnapshot, readRetrySnapshot, commitState, commitTaskCommand };
+  return { readSnapshot, readCommandSnapshot, readRetrySnapshot, readCreateSnapshot, commitState, commitTaskCommand };
 }
