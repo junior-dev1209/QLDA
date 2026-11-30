@@ -14,14 +14,21 @@
       if (!["AbortError", "TypeError"].includes(error?.name)) throw error;
       originalError = error;
     }
-    // Recovery is read-only. Resend once only after confirming durable deduplication.
+    // A missing CREATE receipt can mean the original request is still running.
+    // Confirm it read-only; never add another write to an overloaded server.
     try {
-      const result = await request(recoveryAction, { ...options, method: "POST", query: { compact: "receipt-v1" }, timeoutMs: 8000 });
-      if (result.response.ok && result.payload?.available === true) {
-        if (result.payload.found === true && result.payload.task) return result;
-        if (result.payload.found === false && failed?.response.status !== 546) return await request(action, { ...options, timeoutMs: 15000 });
+      const probes = creating && failed?.response.status !== 546 ? 4 : 1;
+      for (let attempt = 0; attempt < probes; attempt++) {
+        if (attempt && typeof setTimeout === "function") await new Promise((resolve) => setTimeout(resolve, 1500));
+        const result = await request(recoveryAction, { ...options, method: "POST", query: { compact: "receipt-v1" }, timeoutMs: 8000 });
+        if (result.response.ok && result.payload?.available === true) {
+          if (result.payload.found === true && result.payload.task) return result;
+          if (result.payload.found === false && !creating && failed?.response.status !== 546) return await request(action, { ...options, timeoutMs: 15000 });
+          if (result.payload.found === false) continue;
+        }
+        if ([401, 403, 409, 422].includes(result.response.status)) return result;
+        break;
       }
-      if ([401, 403, 409, 422].includes(result.response.status)) return result;
     } catch {
       // An uncertain outcome is not success. Keep the form's existing draft.
     }

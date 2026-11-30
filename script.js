@@ -1,6 +1,6 @@
 const STORAGE_KEY = "phuc-thinh-workforce-kpi-v1";
 const SESSION_KEY = "phuc-thinh-current-account-v1";
-const APP_VERSION = "3.4.192";
+const APP_VERSION = "3.4.197";
 if (window.QldaFeatures) window.QldaFeatures.configure(APP_VERSION, document.baseURI);
 const taskFeatureGenerations = new Map();
 const taskFeatureWrites = new Set();
@@ -1836,6 +1836,7 @@ const sharedSync = {
   serverBaseState: null,
   deploymentVersion: "",
   taskQuerySupported: false,
+  taskActivityReceiptsSupported: false,
   calendarEventsSupported: false,
   notificationsSupported: false,
   lunaBroadcastSupported: false,
@@ -4578,6 +4579,7 @@ async function probeSharedSync({ force = false } = {}) {
     sharedSync.initialized = sharedSync.available ? Boolean(payload?.initialized) : null;
     sharedSync.deploymentVersion = sharedSync.available ? String(payload?.deploymentVersion || "") : "";
     sharedSync.taskQuerySupported = sharedSync.available && payload?.taskQueries === "task-page-v1";
+    sharedSync.taskActivityReceiptsSupported = sharedSync.available && payload?.taskActivityReceipts === "task-activity-receipt-v1";
     sharedSync.calendarEventsSupported = sharedSync.available && payload?.calendarEvents === true;
     sharedSync.notificationsSupported = sharedSync.available && payload?.notifications === true;
     sharedSync.lunaBroadcastSupported = sharedSync.available && payload?.lunaBroadcast === true;
@@ -5654,11 +5656,16 @@ async function flushSharedStateSync() {
       return { ok: false, blocked: true, reason: "unsafe-local-delete" };
     }
     const useRecordMutations = usingSupabaseSync();
+    const activityActor = String(currentAccount()?.id || "");
+    const activitySession = sharedSync.sessionToken;
+    const taskActivities = useRecordMutations && sharedSync.taskActivityReceiptsSupported
+      ? taskActivityEntriesFromPatch(patch, activityActor) : null;
     const { response, payload } = await sharedJsonRequest(useRecordMutations ? "mutate" : "state", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: useRecordMutations
-        ? JSON.stringify({ baseRevision: sharedSync.revision, patch })
+        ? JSON.stringify({ baseRevision: sharedSync.revision, patch,
+          ...(taskActivities ? { responseMode: "task-activity-receipt-v1" } : {}) })
         : JSON.stringify({ revision: sharedSync.revision, state: snapshot }),
     });
     if (response.status === 409) {
@@ -5688,9 +5695,20 @@ async function flushSharedStateSync() {
     }
     if (!response.ok) throw new Error(payload?.error || "Khong the dong bo du lieu.");
     sharedSync.retryAttempt = 0;
-    sharedSync.revision = Number(payload.revision) || sharedSync.revision;
+    if (!taskActivities) sharedSync.revision = Number(payload.revision) || sharedSync.revision;
     sharedSync.initialized = sharedSync.revision > 0;
-    if (payload?.state) {
+    if (taskActivities) {
+      if (activityActor !== String(currentAccount()?.id || "") || activitySession !== sharedSync.sessionToken
+        || payload?.ok !== true || payload?.protocol !== "task-activity-receipt-v1"
+        || !Number.isSafeInteger(payload.revision) || payload.revision < sharedSync.revision
+        || payload.denied?.length || !sharedValuesEqual(payload.activities, taskActivities)) {
+        throw new Error("Task activity receipt does not match the submitted entries.");
+      }
+      for (const base of [sharedSync.baseState, sharedSync.serverBaseState]) {
+        const known = new Set((base.activityLog || []).map((entry) => String(entry.id)));
+        base.activityLog = [...(base.activityLog || []), ...taskActivities.filter((entry) => !known.has(String(entry.id)))];
+      }
+    } else if (payload?.state) {
       const denied = Array.isArray(payload?.denied) ? payload.denied : [];
       const currentForMerge = denied.length
         ? restoreDeniedSharedChanges(state, payload.state, denied)
@@ -6390,7 +6408,7 @@ function setLoginLandingView(account) {
 function currentPerson() {
   const account = currentAccount();
   if (!account) return null;
-  const direct = personById(account.personId) || personById(account.id);
+  const direct = personById(account.personId || account.person_id) || personById(account.id);
   if (direct) return direct;
 
   // Legacy accounts can temporarily reach the browser before their personnel
@@ -6877,7 +6895,7 @@ function canCreateRegularTaskForPerson(personId) {
   if (!person) return false;
   if (canViewAllData()) return true;
   if (hasDepartmentManagementAccess() && person.departmentId === currentDepartmentId()) return true;
-  return person.id === currentAccount()?.personId;
+  return person.id === currentPerson()?.id;
 }
 
 function canCreateRegularTasks() {
@@ -7188,6 +7206,22 @@ function loadTaskCommandTransport() {
   return taskCommandTransportPromise;
 }
 
+function taskActivityEntriesFromPatch(patch, actorId) {
+  const activity = patch.collections.activityLog;
+  return !!actorId && patch.fields.length === 0 && Object.keys(patch.collections).length === 1
+    && Array.isArray(activity?.upserts) && activity.upserts.length > 0 && activity.upserts.length <= 100 && !activity.deletes?.length
+    && activity.upserts.every((entry) => entry.baseValue == null && entry.value?.actorId === actorId
+      && String(entry.value?.id) === String(entry.id) && entry.value?.targetId
+      && entry.value?.module === "Công việc" && entry.value?.targetType === "task")
+    ? activity.upserts.map((entry) => entry.value) : null;
+}
+
+function taskHasOnlyPendingActivity() {
+  if (sharedSync.taskQuerySupported !== true || !sharedSync.baseState || !sharedSync.serverBaseState) return false;
+  const patch = buildSharedStatePatch(sharedSync.baseState, state, sharedSync.serverBaseState);
+  return !!taskActivityEntriesFromPatch(patch, String(currentAccount()?.id || ""));
+}
+
 async function submitTaskCommandOnline(previous, candidate, command) {
   if (isOfflineFileRuntime() || !sharedSync.session || !usingSupabaseSync()) return { ok: true, task: candidate, remote: false };
   const actorId = String(currentAccount()?.id || "");
@@ -7211,7 +7245,13 @@ async function submitTaskCommandOnline(previous, candidate, command) {
     await new Promise((resolve) => window.setTimeout(resolve, 80));
     if (!sameSession()) return { ok: false, reason: "session-changed" };
   }
-  if (sharedSync.inFlight || ((sharedSync.dirty || sharedSync.pending) && !(await flushSharedStateSync())?.ok)) {
+  // A confirmed point write must not wait for an unrelated audit append. Keep
+  // that append dirty/pending; receipt acceptance updates only the target Task.
+  const deferredActivity = !sharedSync.inFlight && taskHasOnlyPendingActivity();
+  const pendingSync = !sharedSync.inFlight && !deferredActivity && (sharedSync.dirty || sharedSync.pending) ? await flushSharedStateSync() : null;
+  const onlyNotificationDenied = pendingSync?.synced === true && pendingSync.denied?.length > 0
+    && pendingSync.denied.every((change) => change.scope === "notifications");
+  if (sharedSync.inFlight || (pendingSync && !pendingSync.ok && !onlyNotificationDenied)) {
     showSystemToast("Chưa thể gửi cập nhật", "Thay đổi trước đó chưa đồng bộ xong. Nội dung đang nhập vẫn được giữ; hãy thử lại sau khi kết nối ổn định.");
     return { ok: false, reason: "pending-sync" };
   }
@@ -7524,7 +7564,10 @@ function logActivity(entry) {
     actorRole: actor.role,
     ...entry,
   };
-  state.activityLog = [activity, ...(state.activityLog || [])].slice(0, 5000);
+  const entries = [activity, ...(state.activityLog || [])];
+  const appendOnlyTaskAudit = !isOfflineFileRuntime() && sharedSync.session && sharedSync.taskActivityReceiptsSupported
+    && activity.module === "Công việc" && activity.targetType === "task";
+  state.activityLog = appendOnlyTaskAudit ? entries : entries.slice(0, 5000);
   return activity;
 }
 
@@ -7962,7 +8005,8 @@ function taskCollaboratorIds(task) {
 function taskParticipantPersonId(value) {
   const id = String(value || "").trim();
   if (!id || personById(id)) return id;
-  const linkedPersonId = String(accountById(id)?.personId || "").trim();
+  const linkedAccount = accountById(id);
+  const linkedPersonId = String(linkedAccount?.personId || linkedAccount?.person_id || "").trim();
   if (linkedPersonId && personById(linkedPersonId)) return linkedPersonId;
 
   // Older task records may contain a username or display name instead of a
@@ -16882,7 +16926,7 @@ function saveNotificationAcknowledgement(item, updates) {
   if (!accountId || !item || item.localOnly) return false;
   const timestamp = new Date().toISOString();
   if (item.derived) {
-    const acknowledgementId = `notification-ack:${item.id}`;
+    const acknowledgementId = `notification-ack:${encodeURIComponent(accountId)}:${encodeURIComponent(item.id)}`;
     const nextAcknowledgement = {
       id: acknowledgementId,
       notificationType: "acknowledgement",
