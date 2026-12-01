@@ -1,6 +1,6 @@
 (() => {
 "use strict";
-const FEATURE_VERSION = "3.4.197";
+const FEATURE_VERSION = "3.4.207";
 
 function taskEditorProgressOnlyChange(previous, next) {
   // Keep this wire-field contract in parity with the Edge classifier (tested).

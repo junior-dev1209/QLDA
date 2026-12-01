@@ -1,11 +1,13 @@
 (() => {
 "use strict";
-const FEATURE_VERSION = "3.4.197";
+const FEATURE_VERSION = "3.4.207";
 
 let pendingVisibleLimit = 0;
 let serverPages = null;
 let serverReadGeneration = 0;
 let serverPageBusy = false;
+let serverPagesKey = "";
+let serverReadFlight = null;
 
 function serverPageQuery() {
   return {scope:currentTaskDisplayScope(),period:taskDisplayScopePeriod(),search:byId("taskSearch").value.trim().toLowerCase(),
@@ -15,38 +17,59 @@ function serverPageQuery() {
 function serverPageIdentity() {
   return JSON.stringify([currentAccount()?.id,sharedSync.sessionToken,sharedSync.revision,sharedSync.localChangeVersion,serverPageQuery()]);
 }
+function serverPageScopeKey() {
+  return JSON.stringify([currentAccount(),sharedSync.sessionToken,state.moduleSettings,
+    state.people.map((person)=>[person.id,person.departmentId,person.roleId]),
+    state.tasks.map((task)=>[task.id,task.ownerId,task.collaboratorId,task.collaboratorIds]),serverPageQuery()]);
+}
 function canReadServerPages() {
   return taskServerReadsEnabled() && !sharedSync.pending && !sharedSync.dirty && !sharedSync.inFlight && activeViewId() === "tasks";
 }
 function taskForBoardAction(id) {
   return serverPages?.buckets.flatMap((bucket)=>bucket.tasks).find((task)=>task.id===id) || state.tasks.find((task)=>task.id===id);
 }
-function showTaskPageError(error) {
+function showTaskPageError(error, preserve = false) {
   const host = byId("taskBoard");
   const message = document.createElement("p"); message.className="muted"; message.setAttribute("role","status");
   message.textContent = error.code === "TASK_PAGE_CHANGED" ? error.message : "Chưa tải được công việc từ máy chủ. Dữ liệu và nội dung đang nhập vẫn được giữ.";
   const retry=document.createElement("button"); retry.type="button"; retry.className="ghost"; retry.textContent="Tải lại danh sách";
   retry.addEventListener("click",()=>renderTaskBoard());
+  if (preserve) {
+    host.querySelector("[data-task-page-status]")?.remove();
+    const notice=document.createElement("div"); notice.dataset.taskPageStatus="error";
+    notice.append(message,retry);host.prepend(notice);
+    return;
+  }
   host.replaceChildren(message,retry);
   byId("taskCompletionPendingList").textContent="Chưa tải được danh sách chờ phê duyệt.";
   byId("taskCompletionPendingCount").textContent="—";
 }
 async function renderServerTaskBoard(options = {}, status = "", cursor = "") {
   if (serverPageBusy && cursor) return;
+  const key=serverPageScopeKey();
+  if (!cursor && serverReadFlight?.key===key) {
+    if (serverReadFlight.identity!==serverPageIdentity()) serverReadFlight.refresh=true;
+    return serverReadFlight.pending;
+  }
   const generation=++serverReadGeneration, identity=serverPageIdentity(), previous=serverPages;
+  const preserve=Boolean(previous && serverPagesKey===key);
+  const flight={key,identity,refresh:false,pending:null};
+  serverReadFlight=flight;
   serverPageBusy=true;
-  if (!cursor) {
+  if (!cursor && !preserve) {
     serverPages=null;
     byId("taskBoard").innerHTML='<p class="muted" role="status">Đang tải công việc...</p>';
     byId("taskCompletionPendingList").textContent="Đang tải công việc...";
     byId("taskCompletionPendingCount").textContent="—";
   }
+  byId("taskBoard").setAttribute("aria-busy","true");
   const current=()=>generation===serverReadGeneration && identity===serverPageIdentity() && canAccessView("tasks") && activeViewId()==="tasks";
+  flight.pending=(async()=>{
   try {
     const reader=await window.QldaFeatures.load("tasks-reader");
-    if(!current()) return;
+    if(!current()) {flight.refresh=true;return;}
     const payload=await reader.readPage({...serverPageQuery(),bucket:status||"board",...(cursor?{cursor}:{})});
-    if(!current()) return;
+    if(!current()) {flight.refresh=true;return;}
     if(payload===null) { serverPages=null;return renderTaskBoard(options); }
     if(cursor) {
       if(!previous || previous.revision!==payload.revision) {const error=new Error("Danh sách công việc đã thay đổi. Hãy tải lại danh sách.");error.code="TASK_PAGE_CHANGED";throw error;}
@@ -54,10 +77,25 @@ async function renderServerTaskBoard(options = {}, status = "", cursor = "") {
       if(!next || !old || next.total!==old.total || next.tasks.some((task)=>old.tasks.some((item)=>item.id===task.id))) throw new Error("TASK_PAGE_INVALID");
       serverPages={...previous,buckets:previous.buckets.map((bucket)=>bucket.status===status?{...next,tasks:[...old.tasks,...next.tasks]}:bucket)};
     } else serverPages=payload;
+    serverPagesKey=key;
     renderTaskBoard({...options,serverPage:serverPages});
   } catch(error) {
-    if(current()) {serverPages=null;showTaskPageError(error);}
-  } finally {if(generation===serverReadGeneration)serverPageBusy=false;}
+    if(current()) {
+      serverPages=preserve?previous:null;
+      showTaskPageError(error,preserve);
+    } else flight.refresh=true;
+  } finally {
+    if(generation===serverReadGeneration) {
+      serverPageBusy=false;
+      byId("taskBoard").setAttribute("aria-busy","false");
+    }
+    if(serverReadFlight===flight) {
+      serverReadFlight=null;
+      if(flight.refresh && canReadServerPages() && serverPageScopeKey()===key) return renderServerTaskBoard(options);
+    }
+  }
+  })();
+  return flight.pending;
 }
 
 function renderTaskCompletionPendingList(tasks = pendingTaskCompletionRecords(), page = null) {
@@ -107,7 +145,17 @@ function renderTaskPersonFilterNote() {
 
 function renderTaskBoard(options = {}) {
   if(!options.serverPage && canReadServerPages()) return renderServerTaskBoard(options);
-  if(!options.serverPage) {serverReadGeneration++;serverPages=null;serverPageBusy=false;}
+  if(!options.serverPage && serverPages && taskServerReadsEnabled() && canAccessView("tasks")
+    && activeViewId() === "tasks" && serverPagesKey === serverPageScopeKey() && taskHasOnlyPendingNotifications()) {
+    renderTaskBoard({...options,serverPage:serverPages});
+    const host=byId("taskBoard"), notice=document.createElement("p");
+    notice.dataset.taskPageStatus="pending";notice.className="muted";notice.setAttribute("role","status");
+    notice.textContent="Đang đồng bộ thông báo. Danh sách công việc đã tải vẫn được giữ.";
+    host.querySelector("[data-task-page-status]")?.remove();host.prepend(notice);
+    host.setAttribute("aria-busy","true");
+    return;
+  }
+  if(!options.serverPage) {serverReadGeneration++;serverPages=null;serverPagesKey="";serverReadFlight=null;serverPageBusy=false;}
   syncTaskDisplayScopeControls();
   byId("openTaskForm")?.classList.toggle("is-hidden", !canCreateRegularTasks());
   byId("openTaskBulkImport")?.classList.toggle("is-hidden", !isAdmin());

@@ -1,6 +1,6 @@
 const STORAGE_KEY = "phuc-thinh-workforce-kpi-v1";
 const SESSION_KEY = "phuc-thinh-current-account-v1";
-const APP_VERSION = "3.4.197";
+const APP_VERSION = "3.4.207";
 if (window.QldaFeatures) window.QldaFeatures.configure(APP_VERSION, document.baseURI);
 const taskFeatureGenerations = new Map();
 const taskFeatureWrites = new Set();
@@ -5614,6 +5614,9 @@ function mergeRemoteStateWithUnsyncedChanges(sentPayload, currentPayload, remote
 }
 
 async function flushSharedStateSync() {
+  let notificationOnlySync = false;
+  const syncActor = String(currentAccount()?.id || "");
+  const syncSession = sharedSync.sessionToken;
   if (!sharedSync.session) {
     return { ok: false, pending: sharedSync.dirty, reason: "offline" };
   }
@@ -5635,6 +5638,7 @@ async function flushSharedStateSync() {
       ? cloneStatePayload(sharedSync.serverBaseState)
       : cloneStatePayload(baseSnapshot);
     const patch = buildSharedStatePatch(baseSnapshot, snapshot, serverBaseSnapshot);
+    notificationOnlySync = notificationOnlyPatch(patch, syncActor);
     const requestedChangeVersion = sharedSync.localChangeVersion;
     if (!sharedPatchOperationCount(patch)) {
       persistState();
@@ -5760,6 +5764,10 @@ async function flushSharedStateSync() {
   } finally {
     sharedSync.inFlight = false;
     if (sharedSync.pending && !sharedSync.retryTimer) queueSharedStateSync();
+    if (notificationOnlySync && !sharedSync.pending && !sharedSync.dirty) window.setTimeout(() => {
+      if (sharedSync.session && sharedSync.sessionToken === syncSession && String(currentAccount()?.id || "") === syncActor
+        && !sharedSync.inFlight && !sharedSync.pending && !sharedSync.dirty && activeViewId() === "tasks" && canAccessView("tasks")) renderTaskBoard();
+    }, 0);
   }
 }
 
@@ -7222,6 +7230,22 @@ function taskHasOnlyPendingActivity() {
   return !!taskActivityEntriesFromPatch(patch, String(currentAccount()?.id || ""));
 }
 
+function notificationOnlyPatch(patch, actorId) {
+  const change = patch?.collections?.notifications;
+  return !!actorId && !patch.fields?.length && Object.keys(patch.collections || {}).length === 1
+    && Array.isArray(change?.upserts) && change.upserts.length > 0 && !change.deletes?.length
+    && change.upserts.every(({id,value,baseValue}) => String(value?.id || "") === String(id)
+      && String(value?.recipientAccountId || "") === actorId
+      && ((value.notificationType === "acknowledgement" && Object.keys(value).every((key) =>
+        ["id","notificationType","sourceNotificationId","recipientAccountId","readAt","dismissedAt","updatedAt"].includes(key))) || (value.notificationType === "event" && baseValue
+        && Object.keys({...baseValue,...value}).every((key) => ["readAt","dismissedAt","updatedAt"].includes(key) || sharedValuesEqual(baseValue[key],value[key])))));
+}
+
+function taskHasOnlyPendingNotifications() {
+  if (!sharedSync.baseState || !sharedSync.serverBaseState) return false;
+  return notificationOnlyPatch(buildSharedStatePatch(sharedSync.baseState,state,sharedSync.serverBaseState),String(currentAccount()?.id || ""));
+}
+
 async function submitTaskCommandOnline(previous, candidate, command) {
   if (isOfflineFileRuntime() || !sharedSync.session || !usingSupabaseSync()) return { ok: true, task: candidate, remote: false };
   const actorId = String(currentAccount()?.id || "");
@@ -7312,10 +7336,11 @@ async function submitTaskCommandOnline(previous, candidate, command) {
         ? `${payload?.message || deniedMessage || payload?.error || "Máy chủ chưa xác nhận nội dung cập nhật. Nội dung đang nhập vẫn được giữ."} (422${payload?.code ? ` · ${payload.code}` : ""}${payload?.deploymentVersion ? ` · ${payload.deploymentVersion}` : ""})`
         : reason;
       showSystemToast(
-        resourceLimited ? "Máy chủ vượt giới hạn xử lý" : response.status === 409 ? "Dữ liệu công việc đã thay đổi" : creating ? "Công việc chưa được tạo" : "Máy chủ từ chối cập nhật công việc",
+        resourceLimited ? "Máy chủ vượt giới hạn xử lý" : response.status === 409 ? "Dữ liệu công việc đã thay đổi" : creating && response.status >= 500 ? "Chưa xác nhận tạo công việc" : creating ? "Công việc chưa được tạo" : "Máy chủ từ chối cập nhật công việc",
         response.status === 409
           ? "Hệ thống đã giữ phiên bản mới nhất trên máy chủ. Hãy kiểm tra lại công việc trước khi cập nhật tiếp."
-          : resourceLimited ? "Máy chủ online đã dừng xử lý do vượt giới hạn CPU hoặc bộ nhớ (546). Nội dung đang nhập vẫn được giữ; chưa hiển thị thành công khi chưa có xác nhận. Hệ thống không tự gửi lặp lệnh gây quá tải." : diagnostic,
+          : resourceLimited ? "Máy chủ online đã dừng xử lý do vượt giới hạn CPU hoặc bộ nhớ (546). Nội dung đang nhập vẫn được giữ; chưa hiển thị thành công khi chưa có xác nhận. Hệ thống không tự gửi lặp lệnh gây quá tải."
+            : creating && response.status >= 500 ? `${payload?.message || "Máy chủ chưa xác nhận kết quả tạo công việc. Nội dung đang nhập vẫn được giữ; không tự gửi lại lệnh."}${payload?.requestId ? ` Mã đối chiếu: ${payload.requestId}.` : ""}` : diagnostic,
         { tone: "warning", duration: 9000 },
       );
       if (remoteState) {

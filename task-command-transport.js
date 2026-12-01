@@ -8,7 +8,7 @@
     let originalError;
     try {
       const result = await request(action, options);
-      if (![502, 503, 504, 546].includes(result.response.status)) return result;
+      if (![502, 503, 504, 546].includes(result.response.status) && !(creating && result.response.status === 500)) return result;
       failed = result;
     } catch (error) {
       if (!["AbortError", "TypeError"].includes(error?.name)) throw error;
@@ -17,7 +17,7 @@
     // A missing CREATE receipt can mean the original request is still running.
     // Confirm it read-only; never add another write to an overloaded server.
     try {
-      const probes = creating && failed?.response.status !== 546 ? 4 : 1;
+      const probes = creating && ![500, 546].includes(failed?.response.status) ? 4 : 1;
       for (let attempt = 0; attempt < probes; attempt++) {
         if (attempt && typeof setTimeout === "function") await new Promise((resolve) => setTimeout(resolve, 1500));
         const result = await request(recoveryAction, { ...options, method: "POST", query: { compact: "receipt-v1" }, timeoutMs: 8000 });

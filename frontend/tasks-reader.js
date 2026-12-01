@@ -1,6 +1,6 @@
 (() => {
 "use strict";
-const FEATURE_VERSION = "3.4.197";
+const FEATURE_VERSION = "3.4.207";
 
 function identity() {
   return JSON.stringify([String(currentAccount()?.id || ""),sharedSync.sessionToken,sharedSync.localChangeVersion,sharedSync.revision]);
@@ -31,7 +31,11 @@ async function request(action, query) {
   return result.payload;
 }
 async function readPage(query) {
-  if (!eligible()) return null;
+  if (!eligible()) {
+    const error = new Error("Task reads are temporarily suspended while changes synchronize.");
+    error.code = "TASK_READ_SUSPENDED";
+    throw error;
+  }
   const payload = await request("task-list",query);
   if (payload === null) return null;
   if (payload.protocol !== "task-page-v1" || !Array.isArray(payload.buckets) || !Array.isArray(payload.projects)
