@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.107.0";
 import { gpmbWorkflowTemplate } from "./gpmb-workflow-template.ts";
 import { createTaskStorageProbe, createTaskRecordGateway, createTaskCommitLane, taskCommandRetryDelay, type TaskCreateArrayProjection } from "./task-storage.ts";
-import { cloneTaskDependencyContext, runTaskDependencyRules, appendTaskCommandActivity, appendTaskCommandNotification, taskRecurrenceActivityRows, TaskMetadataRequired, guardTaskColdMetadata, unwrapTaskColdMetadata, ordinaryDependencyTask } from "./task-command-dependencies.ts";
+import { cloneTaskDependencyContext, runTaskDependencyRules, taskDependencyRecords, appendTaskCommandActivity, appendTaskCommandNotification, taskRecurrenceActivityRows, TaskMetadataRequired, guardTaskColdMetadata, unwrapTaskColdMetadata, ordinaryDependencyTask } from "./task-command-dependencies.ts";
 import { createIdentityLookup } from "./task-identity-index.ts";
 import { createProjectionTableResolver } from "./projection-table.ts";
 import { assertTaskCommandReceipt, taskCommandReceiptResult, TaskCommandConflictError, type TaskCommandCommit } from "./task-command-store.ts";
@@ -25,7 +25,7 @@ const presenceWindowMs = 2 * 60 * 1000;
 const sessionLastSeenUpdateIntervalMs = 45 * 1000;
 const usageHistoryMonths = 12;
 const loginEventRetentionDays = 400;
-const deploymentVersion = "2026.11.27.1";
+const deploymentVersion = "2026.12.01.1";
 const lunaAnnouncementTopic = "luna-system-announcements";
 const lunaAiApiKey = Deno.env.get("OPENAI_API_KEY") || "";
 const lunaAiModel = Deno.env.get("OPENAI_MODEL") || "gpt-6-luna";
@@ -515,6 +515,10 @@ function recordId(value: unknown): string {
 }
 
 function records(state: JsonRecord, collection: CollectionName | "departments" | "roles"): JsonRecord[] {
+  if (collection === "tasks") {
+    const guarded = taskDependencyRecords(state);
+    if (guarded) return guarded;
+  }
   return Array.isArray(state[collection]) ? (state[collection] as JsonRecord[]).filter(isRecord) : [];
 }
 
@@ -1213,8 +1217,8 @@ async function commandSnapshot(taskId: string, before?: StateSnapshot, allowCold
     partialTaskIds: new Set(records(row.state, "tasks").map(recordId).filter((id) => !fullIds.has(id))) };
 }
 
-async function snapshot(repair = true): Promise<StateSnapshot> {
-  const result = await taskRecords.readSnapshot();
+async function snapshot(repair = true, wire = false): Promise<StateSnapshot> {
+  const result = await taskRecords.readSnapshot(wire);
   const { error } = result;
   const data = result.data as { revision: number; state: JsonRecord; updated_at: string; source_mode?: string; task_versions?: Record<string, number> } | null;
   if (error) throw error;
@@ -5418,9 +5422,9 @@ async function syncRecordProjectionForPatch(state: JsonRecord, patch: StatePatch
   await updateRecordProjectionMarker(revision);
 }
 
-async function cleanupStoppedRecurringTasksWithRetry(): Promise<StateSnapshot> {
+async function cleanupStoppedRecurringTasksWithRetry(wire = false): Promise<StateSnapshot> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const current = await snapshot();
+    const current = await snapshot(true, wire);
     if (current.sourceMode === "record-primary") return current;
     if (current.revision <= 0) return current;
     const cleanup = cleanupStoppedRecurringTaskInstances(current.state);
@@ -5456,6 +5460,50 @@ async function cleanupStoppedRecurringTasksWithRetry(): Promise<StateSnapshot> {
     }
   }
   throw new Error("Concurrent recurring-task cleanup limit reached.");
+}
+
+type FullStateReadFlight = {
+  revision: number;
+  users: number;
+  accepting: boolean;
+  pending: Promise<StateSnapshot>;
+  release: (() => void) | null;
+};
+let fullStateReadFlight: FullStateReadFlight | null = null;
+async function readSharedState(metadata: StateSnapshot | null): Promise<{ current: StateSnapshot; release: () => void }> {
+  if (metadata?.sourceMode !== "record-primary") {
+    return { current: await cleanupStoppedRecurringTasksWithRetry(), release: () => {} };
+  }
+  let flight = fullStateReadFlight;
+  if (!flight?.accepting || flight.revision !== metadata.revision || flight.users >= 4) {
+    const created = { revision: metadata.revision, users: 0, accepting: true, release: null } as FullStateReadFlight;
+    created.pending = (async () => {
+      try {
+        created.release = await acquireTaskRequest(true);
+        if (!created.release) throw Object.assign(new Error("Task read queue is busy."), { code: "KPB02" });
+        return await cleanupStoppedRecurringTasksWithRetry(true);
+      } finally {
+        created.accepting = false;
+        if (fullStateReadFlight === created) fullStateReadFlight = null;
+      }
+    })();
+    fullStateReadFlight = flight = created;
+  }
+  flight.users++;
+  const joined = flight;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    joined.users--;
+    if (!joined.accepting && joined.users === 0) {
+      const permit = joined.release;
+      joined.release = null;
+      permit?.();
+    }
+  };
+  try { return { current: await joined.pending, release }; }
+  catch (error) { release(); throw error; }
 }
 
 async function syncAllRecordProjections(state: JsonRecord, revision: number): Promise<void> {
@@ -6693,6 +6741,11 @@ Deno.serve(async (request) => {
     taskAdmission.release = await acquireTaskRequest(exclusive);
     if (!taskAdmission.release) throw Object.assign(new Error("Task request queue is busy; command was not executed."), { code: "KPB02" });
   };
+  const releaseTaskRequest = () => {
+    const release = taskAdmission.release;
+    taskAdmission.release = null;
+    release?.();
+  };
   try {
     const url = new URL(request.url);
     action = url.searchParams.get("action") || "";
@@ -6856,9 +6909,9 @@ Deno.serve(async (request) => {
       const accountId = await activeSessionAccountId(request);
       if (!accountId) return json(request, { error: "Authentication required." }, 401);
       const age=Date.now()-cleanSharedReadAt;
+      const scopedMetadata=await taskPollContext();
       if(requestedRevision!==null && /^\d+$/.test(requestedRevision) && Number(requestedRevision)>0) {
         const warm=Number(requestedRevision)===cleanSharedReadRevision && age>=0 && age<cleanSharedReadLifetimeMs;
-        const scopedMetadata=await taskPollContext();
         const metadata=scopedMetadata || (warm ? await sharedSessionMetadata() : null);
         if(metadata) {
           const actor=accountForId(metadata.state,accountId);
@@ -6869,16 +6922,19 @@ Deno.serve(async (request) => {
           }
         }
       }
-      const current = await cleanupStoppedRecurringTasksWithRetry();
-      const account = accountForId(current.state, accountId);
-      if (!account || Boolean(account.disabled)) return json(request, { error: "Authentication required." }, 401);
-      if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-      cleanSharedReadRevision=current.revision;
-      cleanSharedReadAt=Date.now();
-      if (requestedRevision !== null && Number(requestedRevision) === current.revision) {
-        return json(request, { revision: current.revision, updatedAt: current.updatedAt, unchanged: true });
-      }
-      return json(request, { revision: current.revision, updatedAt: current.updatedAt, state: visibleState(current.state, account) });
+      const sharedRead = await readSharedState(scopedMetadata);
+      try {
+        const current = sharedRead.current;
+        const account = accountForId(current.state, accountId);
+        if (!account || Boolean(account.disabled)) return json(request, { error: "Authentication required." }, 401);
+        if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
+        cleanSharedReadRevision=current.revision;
+        cleanSharedReadAt=Date.now();
+        if (requestedRevision !== null && Number(requestedRevision) === current.revision) {
+          return json(request, { revision: current.revision, updatedAt: current.updatedAt, unchanged: true });
+        }
+        return json(request, { revision: current.revision, updatedAt: current.updatedAt, state: visibleState(current.state, account) });
+      } finally { sharedRead.release(); }
     }
 
     if (action === "presence" && request.method === "GET") {
@@ -7419,6 +7475,9 @@ Deno.serve(async (request) => {
           if (!fresh) throw error;
           result = {snapshot:fresh.current,changed:0,denied:[{scope:"tasks",id:String(create.id),reason:error.message}]};
         }
+        // The write/projection attempt is settled. Do not serialize the next
+        // CREATE behind this compact reply's fresh, read-only authorization.
+        if (body.responseMode === "receipt-v1") releaseTaskRequest();
         const fresh = await taskQueryContext(String(create.id));
         if (!fresh || await activeSessionAccountId(request) !== accountId) return json(request,{error:"Authentication required."},401);
         const actor = accountForId(fresh.current.state,accountId);
@@ -7499,8 +7558,19 @@ Deno.serve(async (request) => {
     if (action === "presence" || action === "usage-history") {
       return json(request, { error: "Usage monitoring is unavailable. Apply the current database migrations and redeploy kpi-sync." }, 503);
     }
+    if (["mutate", "task-command", "task-command-result", "task-create-result", "task-read", "task-list", "state"].includes(action)) {
+      const requestId = crypto.randomUUID();
+      const rawCode = isRecord(error) ? String(error.code || "") : "";
+      const code = rawCode === "57014" ? "TASK_DATABASE_TIMEOUT"
+        : ["42883", "42P01", "PGRST202", "PGRST205", "KPT01"].includes(rawCode) ? "TASK_SCHEMA_UNAVAILABLE"
+        : ["55P03", "40P01", "KPB01"].includes(rawCode) ? "TASK_DATABASE_BUSY" : "TASK_SERVER_ERROR";
+      console.error(JSON.stringify({ event: "task-server-failure", requestId, action, code,
+        databaseCode: /^[A-Z0-9]{5,8}$/.test(rawCode) ? rawCode : "unclassified", deploymentVersion }));
+      return json(request, { error: "Server error.", code, requestId, deploymentVersion,
+        message: "Máy chủ chưa xác nhận kết quả. Nội dung đang nhập vẫn được giữ; cần kiểm tra nhật ký theo mã đối chiếu." }, 500);
+    }
     return json(request, { error: "Server error." }, 500);
   } finally {
-    taskAdmission.release?.();
+    releaseTaskRequest();
   }
 });

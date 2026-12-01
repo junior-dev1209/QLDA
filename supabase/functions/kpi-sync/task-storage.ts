@@ -188,6 +188,8 @@ export function createTaskRecordGateway(database: TaskStoreCallbacks, initialReu
     || !Number.isSafeInteger(initialReuse.maxTasks) || initialReuse.maxTasks < 1 || initialReuse.maxTasks > 2_000)) throw new Error("Invalid initial metadata reuse limits.");
   let initialMetadata: TaskInitialMetadata | undefined;
   let protocolReady = false;
+  let stateWireReady = false;
+  let stateWireAvailable: boolean | undefined;
   let deltaProtocolReady = false;
   let commandReadProtocolReady = false;
   let retryReadProtocolReady = false;
@@ -296,7 +298,8 @@ export function createTaskRecordGateway(database: TaskStoreCallbacks, initialReu
     const now = initialReuse.now(), tasks = (row.state as Record<string, unknown>).tasks as Record<string, unknown>[];
     const versions = row.task_versions as Record<string, unknown>;
     if (!Number.isFinite(now) || !Number.isFinite(startedAt) || now < startedAt || now >= expiresAt
-      || tasks.length > initialReuse.maxTasks || Object.keys(versions).length !== tasks.length) { initialMetadata = undefined; return; }
+      || (row.append_projected !== true && tasks.length > initialReuse.maxTasks)
+      || Object.keys(versions).length !== tasks.length) { initialMetadata = undefined; return; }
     try {
       const rows: string[] = [], metadataVersions: Record<string, number> = Object.create(null);
       let characters = 0;
@@ -310,9 +313,15 @@ export function createTaskRecordGateway(database: TaskStoreCallbacks, initialReu
         if (characters > initialReuse.maxCharacters) { initialMetadata = undefined; return; }
         rows.push(serialized); metadataVersions[id] = Number(versions[id]);
       }
-      initialMetadata = { revision, sourceMode, versions: metadataVersions, rows, startedAt, expiresAt, append: row.append_projected === true,
+      const retained = { revision, sourceMode, versions: metadataVersions, rows, startedAt, expiresAt, append: row.append_projected === true,
         ...(Number.isSafeInteger(row.checkpoint_epoch) && Number(row.checkpoint_epoch) >= 0 ? { checkpointEpoch: Number(row.checkpoint_epoch) } : {}),
         ...(Number.isSafeInteger(row.metadata_epoch) && Number(row.metadata_epoch) >= 0 ? { metadataEpoch: Number(row.metadata_epoch) } : {}) };
+      // Cold append baselines are complete or absent. Bound their actual UTF-8
+      // representation instead of discarding a small baseline at Task 2001.
+      if (retained.append && new TextEncoder().encode(JSON.stringify(retained)).byteLength > initialReuse.maxCharacters) {
+        initialMetadata = undefined; return;
+      }
+      initialMetadata = retained;
     } catch { initialMetadata = undefined; } // Optional retention cannot turn a valid SQL read into a failed save.
   }
   async function readCheckpointSnapshot(taskId: string, before?: TaskRetryBaseline, append = false): Promise<TaskStoreResult | null> {
@@ -567,13 +576,25 @@ export function createTaskRecordGateway(database: TaskStoreCallbacks, initialReu
     rememberInitialMetadata(row, startedAt, startedAt + (initialReuse?.ttlMs || 0), remembered);
     return { data: row, error: null };
   }
-  async function readSnapshot(): Promise<TaskStoreResult> {
-    const result = await database.rpc("kpi_read_task_state");
+  async function readSnapshot(useWire = false): Promise<TaskStoreResult> {
+    let result: TaskStoreResult | undefined;
+    if (useWire && stateWireAvailable !== false) {
+      const wire = await database.rpc("kpi_read_task_state_wire");
+      if (wire.error && !stateWireReady && ["42883", "PGRST202"].includes(String(wire.error.code))) {
+        stateWireAvailable = false;
+      } else {
+        if (wire.error) return wire;
+        stateWireReady = true;
+        result = { data: [wire.data], error: null };
+      }
+    }
+    result ??= await database.rpc("kpi_read_task_state");
     if (!result.error) {
       protocolReady = true;
       if (!Array.isArray(result.data) || result.data.length !== 1) throw new Error("Missing or invalid canonical task state; empty fallback is blocked.");
       const row = result.data[0] as Record<string, unknown>;
-      const state = row.state as Record<string, unknown> | null;
+      const state = row?.state as Record<string, unknown> | null;
+      if (!row) throw new Error("Invalid canonical task state; empty fallback is blocked.");
       if (!Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 1
         || !["snapshot", "record-primary"].includes(String(row.source_mode)) || !state || !Array.isArray(state.tasks)) {
         throw new Error("Invalid canonical task state; empty fallback is blocked.");

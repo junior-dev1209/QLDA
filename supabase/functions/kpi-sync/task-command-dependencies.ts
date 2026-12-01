@@ -11,7 +11,7 @@ export const taskColdFields = ["id", "kind", "taskKind", "assignedById", "assign
 export type TaskFieldReads = Record<string, Record<string, { present: boolean; value?: unknown }>>;
 type TaskReadTrace = { taskId: string; reads: TaskFieldReads; invalid?: boolean };
 type ColdProjection = { taskId: string; invalid: boolean; creating?: boolean };
-type DependencyContext = { raw: DependencyState; trace?: TaskReadTrace; validity: { invalid: boolean }; projection?: ColdProjection; restricted: boolean };
+type DependencyContext = { raw: DependencyState; trace?: TaskReadTrace; validity: { invalid: boolean }; projection?: ColdProjection; restricted: boolean; recordRows: () => DependencyState[] };
 const trackedTasks = new WeakMap<object, { raw: DependencyState; trace?: TaskReadTrace; projection?: ColdProjection }>();
 const dependencyObject = (value: unknown): value is DependencyState => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 export function ordinaryDependencyTask(task: DependencyState | undefined): boolean {
@@ -50,12 +50,16 @@ function guardTaskDependencies(raw: DependencyState, trace?: TaskReadTrace, vali
   const taskView = (task: DependencyState): DependencyState => {
     if ((!trace && !projection) || task.id === (projection?.taskId || trace?.taskId)) return task;
     if (taskViews.has(task)) return taskViews.get(task)!;
+    const observed = new Set<PropertyKey>();
     const read = (key: PropertyKey) => {
+      if (observed.has(key)) return;
       if (typeof key !== "string" || ["__proto__", "constructor", "prototype"].includes(key)) return siblingReject("Unknown sibling field");
       if (projection && !(taskColdFields as readonly string[]).includes(key)) return missing(`Unread Task metadata: ${key}`);
-      if (!trace) return;
-      const fields = trace.reads[String(task.id)] ||= Object.create(null);
-      if (!Object.hasOwn(fields, key)) fields[key] = Object.hasOwn(task, key) ? { present: true, value: task[key] } : { present: false };
+      if (trace) {
+        const fields = trace.reads[String(task.id)] ||= Object.create(null);
+        if (!Object.hasOwn(fields, key)) fields[key] = Object.hasOwn(task, key) ? { present: true, value: task[key] } : { present: false };
+      }
+      observed.add(key);
     };
     const view = new Proxy(task, {
       get(target, key) { read(key); return immutable(Reflect.get(target, key)); },
@@ -71,6 +75,17 @@ function guardTaskDependencies(raw: DependencyState, trace?: TaskReadTrace, vali
     taskViews.set(task, view); trackedTasks.set(view, { raw: task, trace, projection }); return view;
   };
   const taskArrays = new WeakMap<unknown[], unknown[]>();
+  const recordArrays = new WeakMap<unknown[], DependencyState[]>();
+  const recordRows = (): DependencyState[] => {
+    if (!Array.isArray(raw.tasks)) return [];
+    let rows = recordArrays.get(raw.tasks);
+    if (!rows) {
+      rows = raw.tasks.filter(dependencyObject).map(taskView);
+      recordArrays.set(raw.tasks, rows);
+    }
+    // Callers receive their own array; sibling objects remain guarded views.
+    return rows.slice();
+  };
   const taskArrayView = (tasks: unknown[]): unknown[] => {
     if (taskArrays.has(tasks)) return taskArrays.get(tasks)!;
     const item = (value: unknown) => dependencyObject(value) ? taskView(value) : value;
@@ -92,7 +107,7 @@ function guardTaskDependencies(raw: DependencyState, trace?: TaskReadTrace, vali
   };
   return new Proxy(raw, {
     get(target, key) {
-      if (key === taskDependencyContextKey) return { raw: target, trace, validity, projection, restricted };
+      if (key === taskDependencyContextKey) return { raw: target, trace, validity, projection, restricted, recordRows };
       check(key);
       return (trace || projection) && key === "tasks" && Array.isArray(target.tasks) ? taskArrayView(target.tasks) : Reflect.get(target, key);
     },
@@ -123,6 +138,13 @@ function guardTaskDependencies(raw: DependencyState, trace?: TaskReadTrace, vali
     preventExtensions(target) { return projection ? missing("Cold root extensibility change") : Reflect.preventExtensions(target); },
     ownKeys(target) { return restricted ? reject("Unscoped root enumeration") : Reflect.ownKeys(target); },
   });
+}
+
+// Only guard-local views are reused. Replacing the array selects a fresh view;
+// no directory, permission or field evidence is shared across requests.
+export function taskDependencyRecords(state: DependencyState): DependencyState[] | null {
+  const context = dependencyContext(state);
+  return context && (context.trace || context.projection) ? context.recordRows() : null;
 }
 
 // JSON cloning is a copy operation, not permission to read unscoped business roots.
@@ -195,7 +217,7 @@ export function taskRecurrenceActivityRows(state: DependencyState): DependencySt
 function prepareTaskDependency(before: DependencyState, after: DependencyState, taskId: string) {
   const equal = (left: unknown, right: unknown) => left === right || JSON.stringify(left) === JSON.stringify(right);
   if (taskIndependentRoots.some((key) => Object.hasOwn(before, key) !== Object.hasOwn(after, key) || !equal(before[key], after[key]))) return null;
-  const tasks = Array.isArray(before.tasks) ? before.tasks.filter(dependencyObject) : [];
+  const tasks = taskDependencyRecords(before) || (Array.isArray(before.tasks) ? before.tasks.filter(dependencyObject) : []);
   const task = tasks.find((item) => item.id === taskId);
   if (!ordinaryDependencyTask(task)) return null;
   const beforeLog = Array.isArray(before.activityLog) ? before.activityLog : null;
