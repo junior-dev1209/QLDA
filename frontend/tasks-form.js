@@ -250,6 +250,10 @@ function syncTaskFormDialogHeading() {
 function showTaskFormDialog({ focusId = "taskTitle" } = {}) {
   const dialog = byId("taskFormDialog");
   if (!dialog) return;
+  if (!submitting) {
+    const saveStatus = byId("taskFormSaveStatus");
+    if (saveStatus) { saveStatus.hidden = true; saveStatus.textContent = ""; }
+  }
   syncTaskFormDialogHeading();
   dialog.classList.remove("is-hidden");
   dialog.setAttribute("aria-hidden", "false");
@@ -674,7 +678,23 @@ function initialize() {
   initialized = true;
   byId("taskForm").addEventListener("input", () => { taskFormGeneration++; });
   byId("taskForm").addEventListener("change", () => { taskFormGeneration++; });
-  byId("taskForm").addEventListener("submit", async (event) => {
+  const taskForm = byId("taskForm");
+  const saveButton = taskForm.querySelector('button[type="submit"]');
+  const saveStatus = document.createElement("p");
+  saveStatus.id = "taskFormSaveStatus";
+  saveStatus.className = "form-hint wide";
+  saveStatus.setAttribute("role", "status");
+  saveStatus.setAttribute("aria-live", "polite");
+  saveStatus.setAttribute("aria-atomic", "true");
+  saveStatus.hidden = true;
+  saveButton.parentElement.before(saveStatus);
+  const setSaveStatus = (message = "") => {
+    saveStatus.hidden = !message;
+    saveStatus.textContent = message;
+  };
+  const unconfirmed = "Chưa xác nhận đã lưu. Nội dung bạn nhập vẫn ở đây. Hãy kiểm tra danh sách trước khi bấm Lưu lại.";
+  taskForm.addEventListener("input", () => { if (!submitting) setSaveStatus(); });
+  taskForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (submitting || !byId("taskForm").getClientRects().length || !currentAccount() || !canAccessView("tasks")) return;
     submitting = true;
@@ -682,7 +702,11 @@ function initialize() {
     const generation = taskFormGeneration;
     const sameDraft = () => String(currentAccount()?.id || "") === actorId && taskFormGeneration === generation;
     let resetApplied = false;
+    let waitingTimer;
+    const originalLabel = saveButton.textContent;
+    const originalDisabled = saveButton.disabled;
     try {
+      setSaveStatus();
       const taskId = byId("taskId").value || (createDraftId ||= uid("task"));
       const existingTask = state.tasks.find((task) => task.id === taskId);
       const progressReportOnly = taskDetailInlineEditor?.taskId === taskId && taskDetailInlineEditor.progressReportOnly;
@@ -694,6 +718,13 @@ function initialize() {
         setTaskOwnerPickerOpen(true);
         return;
       }
+      saveButton.disabled = true;
+      saveButton.textContent = "Đang lưu…";
+      saveButton.setAttribute("aria-busy", "true");
+      setSaveStatus("Đang lưu công việc. Vui lòng chờ xác nhận.");
+      waitingTimer = window.setTimeout(() => {
+        if (sameDraft()) setSaveStatus("Hệ thống đang mất nhiều thời gian để xác nhận. Không cần bấm Lưu lần nữa.");
+      }, 8000);
       const saved = await saveTaskRecord(
         {
           id: taskId,
@@ -727,6 +758,8 @@ function initialize() {
         { isCurrent: sameDraft, creating: createDraftId === taskId && !byId("taskId").value },
       );
       if (String(currentAccount()?.id || "") !== actorId) return;
+      if (!saved && sameDraft()) setSaveStatus(unconfirmed);
+      if (saved) setSaveStatus();
       if (!resetApplied) {
         if (saved && createDraftId === taskId && !byId("taskId").value) {
           byId("taskId").value = taskId;
@@ -741,7 +774,16 @@ function initialize() {
       } else if (saved) {
         closeTaskFormDialog();
       }
-    } finally { submitting = false; }
+    } catch {
+      if (sameDraft()) setSaveStatus(unconfirmed);
+    } finally {
+      if (waitingTimer !== undefined) window.clearTimeout(waitingTimer);
+      saveButton.textContent = originalLabel;
+      saveButton.disabled = originalDisabled;
+      saveButton.removeAttribute("aria-busy");
+      if (!sameDraft() && !resetApplied) setSaveStatus();
+      submitting = false;
+    }
   });
   byId("taskStatusChoices").addEventListener("change", (event) => {
     const input = event.target.closest("input");
@@ -751,6 +793,7 @@ function initialize() {
     syncTaskStatusChoices();
   });
   byId("resetTaskForm").addEventListener("click", () => {
+    setSaveStatus();
     resetTaskForm();
     syncTaskFormDialogHeading();
   });

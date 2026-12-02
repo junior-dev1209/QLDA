@@ -1,6 +1,6 @@
 const RELEASE_VERSION = "3.4.207";
 const CACHE_PREFIX = "phuc-thinh-kpi-v";
-const CACHE_NAME = `${CACHE_PREFIX}${RELEASE_VERSION.replace(/\D/g, "")}-privacy1`;
+const CACHE_NAME = `${CACHE_PREFIX}${RELEASE_VERSION.replace(/\D/g, "")}-privacy1-save1`;
 const RETIRED_ASSET_PATH = new URL("./people-data.js", self.registration.scope).pathname;
 const APP_SHELL = [
   "index.html",
