@@ -1,70 +1,6 @@
 const STORAGE_KEY = "phuc-thinh-workforce-kpi-v1";
-const ordinaryCreateSync = new Map();
-let ordinaryCreateBusy = false;
-let ordinaryCreateStatusTimer;
-const ordinaryCreateSyncFields = ["id", "title", "ownerId", "projectId", "due"];
-function ordinaryCreateMatches(a, b, fields = ordinaryCreateSyncFields) {
-  return fields.every((key) => String(a?.[key] ?? "").trim() === String(b?.[key] ?? "").trim());
-}
-function taskCreateSyncStatus(message) {
-  const node = byId("taskCreateSyncStatus");
-  if (!node) return;
-  node.textContent = message;
-  node.hidden = !message;
-}
-function renderOrdinaryCreateSync(confirmed = 0, rejected = 0) {
-  clearTimeout(ordinaryCreateStatusTimer);
-  const accountId = currentAccount()?.id;
-  for (const [id, item] of ordinaryCreateSync) if (item.accountId !== accountId) ordinaryCreateSync.delete(id);
-  const pending = [...ordinaryCreateSync.values()];
-  const old = pending.length && Date.now() - Math.min(...pending.map((item) => item.since)) >= 30000;
-  const messages = [];
-  if (rejected) messages.push(`Máy chủ từ chối lưu ${rejected} công việc. Kiểm tra thông báo đồng bộ.`);
-  if (confirmed) messages.push(`Đã lưu ${confirmed} công việc lên máy chủ.`);
-  if (pending.length) messages.push(old
-    ? `${pending.length} công việc chưa được máy chủ xác nhận. Đừng tạo lại cùng công việc.`
-    : `Đang đồng bộ ${pending.length} công việc. Chưa lưu lên máy chủ.`);
-  taskCreateSyncStatus(messages.join(" "));
-  if (pending.length && !old) ordinaryCreateStatusTimer = setTimeout(() => renderOrdinaryCreateSync(), 30000 - (Date.now() - Math.min(...pending.map((item) => item.since))));
-}
-function trackOrdinaryCreateForSync(record) {
-  if (isOfflineFileRuntime()) return;
-  const accountId = currentAccount()?.id;
-  if (!accountId || !sharedSync.session) {
-    taskCreateSyncStatus("Đã ghi trên máy này. Chưa có phiên đồng bộ để xác nhận lưu lên máy chủ.");
-    return;
-  }
-  ordinaryCreateSync.set(String(record.id), {
-    record: Object.fromEntries(ordinaryCreateSyncFields.map((key) => [key, record[key]])),
-    accountId,
-    since: Date.now(),
-  });
-  renderOrdinaryCreateSync();
-}
-function confirmOrdinaryCreateFromServer(server, denied = []) {
-  if (!ordinaryCreateSync.size || !Array.isArray(server?.tasks)) return;
-  const accountId = currentAccount()?.id;
-  const rows = new Map();
-  for (const row of server.tasks) {
-    const id = String(row?.id ?? "");
-    if (!ordinaryCreateSync.has(id)) continue;
-    rows.set(id, rows.has(id) ? null : row);
-  }
-  let confirmed = 0, rejected = 0;
-  for (const [id, item] of ordinaryCreateSync) {
-    if (item.accountId !== accountId) { ordinaryCreateSync.delete(id); continue; }
-    if (denied.some((change) => change?.scope === "tasks" && String(change?.id) === id)) {
-      ordinaryCreateSync.delete(id);
-      rejected += 1;
-    } else if (rows.get(id) && ordinaryCreateMatches(item.record, rows.get(id))) {
-      ordinaryCreateSync.delete(id);
-      confirmed += 1;
-    }
-  }
-  if (confirmed || rejected) renderOrdinaryCreateSync(confirmed, rejected);
-}
 const SESSION_KEY = "phuc-thinh-current-account-v1";
-const APP_VERSION = "3.4.130";
+const APP_VERSION = "3.4.119";
 const ACTIVE_VIEW_KEY_PREFIX = "phuc-thinh-active-view-v1";
 const SIDEBAR_COLLAPSED_KEY = "phuc-thinh-sidebar-collapsed-v1";
 const CUSTOMIZE_MODE_KEY = "phuc-thinh-customize-mode-v1";
@@ -90,7 +26,6 @@ const SHARED_SYNC_REFRESH_JITTER_MS = 2000;
 const SHARED_SYNC_RETRY_INITIAL_MS = 2500;
 const SHARED_SYNC_RETRY_MAX_MS = 60000;
 const SHARED_SYNC_REQUEST_TIMEOUT_MS = 20000;
-const SETTINGS_CONFLICT_FREE_DEPLOYMENT_VERSION = "2026.11.05.1";
 const ACCOUNT_USAGE_REQUEST_TIMEOUT_MS = 45000;
 const ACCOUNT_USAGE_AUTO_REFRESH_MS = 60000;
 const MAX_DELETED_ID_HISTORY = 2000;
@@ -98,7 +33,7 @@ const ACCOUNT_PRESENCE_HEARTBEAT_MS = 60000;
 const PERSON_EMPLOYMENT_ACTIVE = "active";
 const PERSON_EMPLOYMENT_SUSPENDED = "suspended";
 const PERSON_EMPLOYMENT_LEFT = "left";
-const SHARED_SYNC_COLLECTIONS = ["people", "calendarEvents", "tasks", "gpmbWorkflows", "projectCatalog", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts", "supportRequests", "notifications", "activityLog", "systemSettings"];
+const SHARED_SYNC_COLLECTIONS = ["people", "calendarEvents", "tasks", "gpmbWorkflows", "projectCatalog", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts", "supportRequests", "notifications", "activityLog"];
 const SHARED_PROTECTED_COLLECTIONS = ["people", "tasks", "gpmbWorkflows", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts"];
 const SHARED_SYNC_SCALAR_FIELDS = [
   "moduleSettings",
@@ -1114,21 +1049,21 @@ const systemThemeOptions = [
 ];
 
 const topbarThemeVisuals = {
-  default: `assets/topbar-wide-infrastructure-scene.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  tet: `assets/topbar-wide-scene-tet.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "national-day": `assets/topbar-wide-scene-national-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  anniversary: `assets/topbar-wide-scene-anniversary.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "women-day": `assets/topbar-wide-scene-women-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "new-year": `assets/topbar-wide-scene-new-year.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "hung-kings": `assets/topbar-wide-scene-hung-kings.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "reunification-day": `assets/topbar-wide-scene-reunification-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "children-day": `assets/topbar-wide-scene-children-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "martyrs-day": `assets/topbar-wide-scene-martyrs-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "august-revolution": `assets/topbar-wide-scene-august-revolution.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "vietnamese-women-day": `assets/topbar-wide-scene-vietnamese-women-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "vietnamese-culture-day": `assets/topbar-wide-scene-vietnamese-culture-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  christmas: `assets/topbar-wide-scene-christmas.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  custom: `assets/topbar-wide-scene-anniversary.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  default: `assets/topbar-v2-infrastructure-scene.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  tet: `assets/topbar-v2-scene-tet.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "national-day": `assets/topbar-v2-scene-national-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  anniversary: `assets/topbar-v2-scene-anniversary.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "women-day": `assets/topbar-v2-scene-women-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "new-year": `assets/topbar-v2-scene-new-year.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "hung-kings": `assets/topbar-v2-scene-hung-kings.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "reunification-day": `assets/topbar-v2-scene-reunification-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "children-day": `assets/topbar-v2-scene-children-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "martyrs-day": `assets/topbar-v2-scene-martyrs-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "august-revolution": `assets/topbar-v2-scene-august-revolution.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "vietnamese-women-day": `assets/topbar-v2-scene-vietnamese-women-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "vietnamese-culture-day": `assets/topbar-v2-scene-vietnamese-culture-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  christmas: `assets/topbar-v2-scene-christmas.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  custom: `assets/topbar-v2-scene-anniversary.jpg?v=${encodeURIComponent(APP_VERSION)}`,
 };
 
 const printableSections = [
@@ -1561,106 +1496,6 @@ function normalizeSystemCustomization(customization = {}) {
   };
 }
 
-// Settings are synchronized as independent records. The legacy aggregate
-// fields remain as a compatibility projection for the existing UI and exports.
-const SYSTEM_SETTING_CUSTOMIZATION_KEYS = ["layout", "kpiFormulas", "kpiParameters", "fieldOverrides", "popupSizes", "customFields"];
-const SYSTEM_SETTING_THEME_KEYS = ["preset", "customName", "primary", "primaryDark", "accent", "background"];
-
-function systemSettingId(key) {
-  return `system-setting:${String(key || "").replace(/[^a-zA-Z0-9_.:-]/g, "-")}`;
-}
-
-function systemSettingKeyFromRecord(record) {
-  return String(record?.key || "").trim();
-}
-
-function systemSettingKeys() {
-  const keys = [];
-  systemModules.forEach((module) => {
-    keys.push(`module.${module.id}.enabled`);
-    moduleAccessRoles.forEach((role) => keys.push(`module.${module.id}.role.${role}`));
-  });
-  keys.push("luna.enabled");
-  SYSTEM_SETTING_THEME_KEYS.forEach((key) => keys.push(`theme.${key}`));
-  SYSTEM_SETTING_CUSTOMIZATION_KEYS.forEach((key) => keys.push(`customization.${key}`));
-  return keys;
-}
-
-function systemSettingValueMap(source = {}) {
-  const modules = normalizeModuleSettings(source.moduleSettings);
-  const customization = normalizeSystemCustomization(source.systemCustomization);
-  const values = new Map();
-  systemModules.forEach((module) => {
-    values.set(`module.${module.id}.enabled`, modules[module.id]?.enabled !== false);
-    moduleAccessRoles.forEach((role) => {
-      values.set(`module.${module.id}.role.${role}`, modules[module.id]?.roles?.[role] === true);
-    });
-  });
-  values.set("luna.enabled", customization.lunaEnabled !== false);
-  SYSTEM_SETTING_THEME_KEYS.forEach((key) => values.set(`theme.${key}`, customization.theme?.[key]));
-  SYSTEM_SETTING_CUSTOMIZATION_KEYS.forEach((key) => values.set(`customization.${key}`, customization[key]));
-  return values;
-}
-
-function systemSettingRecordsFromState(source = {}, existingRecords = source.systemSettings) {
-  const values = systemSettingValueMap(source);
-  const existing = new Map((Array.isArray(existingRecords) ? existingRecords : [])
-    .filter((record) => record && typeof record === "object")
-    .map((record) => [systemSettingKeyFromRecord(record), record]));
-  return systemSettingKeys().map((key) => {
-    const previous = existing.get(key) || {};
-    return {
-      id: String(previous.id || systemSettingId(key)),
-      key,
-      value: cloneStatePayload(values.get(key)),
-      version: Math.max(1, Number(previous.version) || 1),
-      updatedAt: String(previous.updatedAt || ""),
-      updatedById: String(previous.updatedById || ""),
-      updatedBy: String(previous.updatedBy || ""),
-      updatedByUsername: String(previous.updatedByUsername || ""),
-      updatedDeviceId: String(previous.updatedDeviceId || ""),
-    };
-  });
-}
-
-function applySystemSettingRecordToState(target, record) {
-  const key = systemSettingKeyFromRecord(record);
-  if (!key || !record || !Object.prototype.hasOwnProperty.call(record, "value")) return;
-  const value = cloneStatePayload(record.value);
-  const moduleMatch = key.match(/^module\.([^\.]+)\.(enabled|role)\.?(.*)$/);
-  if (moduleMatch) {
-    const moduleId = moduleMatch[1];
-    const setting = target.moduleSettings[moduleId];
-    if (!setting) return;
-    if (moduleMatch[2] === "enabled") setting.enabled = value !== false;
-    else if (moduleMatch[3] && setting.roles) setting.roles[moduleMatch[3]] = value === true;
-    return;
-  }
-  if (key === "luna.enabled") {
-    target.systemCustomization.lunaEnabled = value !== false;
-    return;
-  }
-  const themeMatch = key.match(/^theme\.(.+)$/);
-  if (themeMatch && SYSTEM_SETTING_THEME_KEYS.includes(themeMatch[1])) {
-    target.systemCustomization.theme[themeMatch[1]] = value;
-    return;
-  }
-  const customizationMatch = key.match(/^customization\.(.+)$/);
-  if (customizationMatch && SYSTEM_SETTING_CUSTOMIZATION_KEYS.includes(customizationMatch[1])) {
-    target.systemCustomization[customizationMatch[1]] = value;
-  }
-}
-
-function applySystemSettingsToState(target, recordsOverride = target.systemSettings) {
-  target.moduleSettings = normalizeModuleSettings(target.moduleSettings);
-  target.systemCustomization = normalizeSystemCustomization(target.systemCustomization);
-  (Array.isArray(recordsOverride) ? recordsOverride : []).forEach((record) => applySystemSettingRecordToState(target, record));
-  target.moduleSettings = normalizeModuleSettings(target.moduleSettings);
-  target.systemCustomization = normalizeSystemCustomization(target.systemCustomization);
-  target.systemSettings = systemSettingRecordsFromState(target, recordsOverride);
-  return target;
-}
-
 function normalizeKpiPeriodLocks(value = []) {
   const seen = new Set();
   return (Array.isArray(value) ? value : [])
@@ -1723,7 +1558,6 @@ const notificationCenter = {
 const LUNA_ANNOUNCEMENT_TOPIC = "luna-system-announcements";
 let lunaRealtimeModulePromise = null;
 let lunaRealtimeClient = null;
-let lunaRealtimeClientCache = null;
 let lunaRealtimeChannel = null;
 let lunaRealtimeConnectPromise = null;
 let lunaRealtimeRetryTimer = 0;
@@ -1812,9 +1646,6 @@ const sharedSync = {
   retryTimer: 0,
   retryAttempt: 0,
   refreshTimer: 0,
-  refreshInFlight: false,
-  refreshBackoffUntil: 0,
-  refreshFailures: 0,
   authCheckTimer: 0,
   authCheckInFlight: false,
   authCheckAttempt: 0,
@@ -2732,7 +2563,6 @@ function defaultStatePayload() {
     accounts: defaultAccounts(),
     supportRequests: [],
     notifications: [],
-    systemSettings: [],
     moduleSettings: defaultModuleSettings(),
     systemCustomization: defaultSystemCustomization(),
     departments: normalizeDepartmentsCatalog(defaultDepartments),
@@ -3057,7 +2887,7 @@ function normalizeStatePayload(parsed) {
   const tasks = sourceTasks.filter((task) => !isRetiredAssignmentTaskRecord(task));
   const projectCatalog = normalizeProjectCatalog(parsed.projectCatalog, tasks);
   const gpmbWorkflows = normalizeGpmbWorkflows(parsed.gpmbWorkflows, projectCatalog);
-  const normalized = {
+  return {
     activePeriod: parsed.activePeriod || fallback.activePeriod,
     people: Array.isArray(parsed.people) ? parsed.people : [],
     tasks: normalizeGpmbTaskCategories(normalizeTaskProjectLinks(tasks, projectCatalog)),
@@ -3073,9 +2903,6 @@ function normalizeStatePayload(parsed) {
     supportRequests: Array.isArray(parsed.supportRequests) ? parsed.supportRequests : [],
     notifications: Array.isArray(parsed.notifications)
       ? parsed.notifications.filter((notification) => notification && typeof notification === "object" && notification.id)
-      : [],
-    systemSettings: Array.isArray(parsed.systemSettings)
-      ? parsed.systemSettings.filter((setting) => setting && typeof setting === "object" && setting.id)
       : [],
     moduleSettings: normalizeModuleSettings(parsed.moduleSettings),
     systemCustomization: normalizeSystemCustomization(parsed.systemCustomization),
@@ -3095,10 +2922,6 @@ function normalizeStatePayload(parsed) {
       ? [...new Set(parsed.deletedIds.map((id) => String(id || "").trim()).filter(Boolean))].slice(-MAX_DELETED_ID_HISTORY)
       : [],
   };
-  normalized.moduleSettings = normalizeModuleSettings(normalized.moduleSettings);
-  normalized.systemCustomization = normalizeSystemCustomization(normalized.systemCustomization);
-  normalized.systemSettings = systemSettingRecordsFromState(normalized, normalized.systemSettings);
-  return normalized;
 }
 
 function loadState() {
@@ -3112,33 +2935,16 @@ function loadState() {
   }
 }
 
-let stateCacheQuotaFailure = null;
-function writeSmallBrowserStateCache(serialized) {
-  // IndexedDB remains the durable store. Do not repeatedly try the same
-  // oversized payload, and let a smaller payload retry immediately.
-  const size = serialized.length;
-  if (durableStateRestoreComplete && stateCacheQuotaFailure &&
-      size >= stateCacheQuotaFailure.size && Date.now() < stateCacheQuotaFailure.until) return;
-  try {
-    localStorage.setItem(STORAGE_KEY, serialized);
-    stateCacheQuotaFailure = null;
-    if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
-  } catch (error) {
-    if (error?.name !== "QuotaExceededError") {
-      console.warn("Unable to update local state cache:", error);
-      return;
-    }
-    const alreadyReported = stateCacheQuotaFailure && Date.now() < stateCacheQuotaFailure.until;
-    stateCacheQuotaFailure = { size, until: Date.now() + 60000 };
-    if (!alreadyReported) console.warn("Local state cache limit reached; continuing with IndexedDB where available.");
-  }
-}
-
 function persistState() {
   cancelScheduledStatePersistence();
   invalidateDerivedState();
   const serialized = JSON.stringify(state);
-  writeSmallBrowserStateCache(serialized);
+  try {
+    localStorage.setItem(STORAGE_KEY, serialized);
+    if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
+  } catch (error) {
+    console.warn("Local state cache is full; using durable browser storage:", error);
+  }
   if (durableStateRestoreComplete) {
     durableStateWritePromise = durableStateWritePromise
       .catch(() => {})
@@ -3175,7 +2981,12 @@ function scheduleStatePersistence() {
     statePersistenceIdleHandle = 0;
     statePersistenceQueued = false;
     const serialized = JSON.stringify(state);
-    writeSmallBrowserStateCache(serialized);
+    try {
+      localStorage.setItem(STORAGE_KEY, serialized);
+      if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
+    } catch (error) {
+      console.warn("Local state cache is full; using durable browser storage:", error);
+    }
     if (durableStateRestoreComplete) {
       durableStateWritePromise = durableStateWritePromise
         .catch(() => {})
@@ -3419,10 +3230,6 @@ function supabaseSyncConfig() {
 
 function usingSupabaseSync() {
   return !isOfflineFileRuntime() && Boolean(supabaseSyncConfig());
-}
-
-function settingsConflictFreeSyncSupported() {
-  return usingSupabaseSync() && deploymentVersionAtLeast(sharedSync.deploymentVersion, SETTINGS_CONFLICT_FREE_DEPLOYMENT_VERSION);
 }
 
 function sharedEndpoint(action, query = {}) {
@@ -4390,17 +4197,10 @@ async function ensureLunaAnnouncementRealtimeConnection() {
     lunaRealtimeModulePromise ||= import("https://esm.sh/@supabase/supabase-js@2.107.0?bundle");
     const { createClient } = await lunaRealtimeModulePromise;
     if (!currentAccount() || !sharedSync.session || sharedSync.lunaBroadcastSupported !== true) return;
-    if (!lunaRealtimeClientCache || lunaRealtimeClientCache.url !== config.projectUrl || lunaRealtimeClientCache.key !== config.publishableKey) {
-      lunaRealtimeClientCache = {
-        url: config.projectUrl,
-        key: config.publishableKey,
-        client: createClient(config.projectUrl, config.publishableKey, {
-          auth: { storageKey: "phuc-thinh-luna-realtime-only", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-          realtime: { params: { eventsPerSecond: 2 } },
-        }),
-      };
-    }
-    const client = lunaRealtimeClientCache.client;
+    const client = createClient(config.projectUrl, config.publishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      realtime: { params: { eventsPerSecond: 2 } },
+    });
     const channel = client.channel(LUNA_ANNOUNCEMENT_TOPIC, {
       config: { private: true, broadcast: { self: false } },
     });
@@ -4492,7 +4292,6 @@ async function adoptSharedState(payload, { render = true } = {}) {
   applyRuntimeKpiCatalogs(state);
   sharedSync.baseState = cloneStatePayload(normalized);
   sharedSync.serverBaseState = sharedServerBasePayload(payload);
-  confirmOrdinaryCreateFromServer(payload);
   persistState();
   const migrationResults = await Promise.all([
     migrateBulletinMediaToIndexedDb(),
@@ -4519,7 +4318,6 @@ async function retainUnsyncedLocalChanges(remotePayload, { render = true } = {})
   applyRuntimeKpiCatalogs(state);
   sharedSync.baseState = cloneStatePayload(remote);
   sharedSync.serverBaseState = sharedServerBasePayload(remotePayload);
-  confirmOrdinaryCreateFromServer(remotePayload);
   sharedSync.pending = true;
   persistState();
   await markSharedStateDirty();
@@ -4786,8 +4584,7 @@ function scheduleSharedStateRetry() {
 
 function scheduleSharedStateRefresh({ immediate = false } = {}) {
   if (isOfflineFileRuntime() || sharedSync.refreshTimer || !sharedSync.session || (usingSupabaseSync() && !sharedSync.sessionToken)) return;
-  const normalDelay = immediate ? Math.round(Math.random() * 1200) : SHARED_SYNC_REFRESH_MS + Math.round(Math.random() * SHARED_SYNC_REFRESH_JITTER_MS);
-  const delay = Math.max(normalDelay, sharedSync.refreshBackoffUntil - Date.now());
+  const delay = immediate ? Math.round(Math.random() * 1200) : SHARED_SYNC_REFRESH_MS + Math.round(Math.random() * SHARED_SYNC_REFRESH_JITTER_MS);
   sharedSync.refreshTimer = window.setTimeout(async () => {
     sharedSync.refreshTimer = 0;
     await refreshSharedState();
@@ -4806,8 +4603,6 @@ function stopSharedStateRefresh() {
   sharedSync.timer = 0;
   sharedSync.idleTimer = 0;
   sharedSync.refreshTimer = 0;
-  sharedSync.refreshBackoffUntil = 0;
-  sharedSync.refreshFailures = 0;
   sharedSync.retryTimer = 0;
   sharedSync.authCheckTimer = 0;
   sharedSync.authCheckInFlight = false;
@@ -5151,26 +4946,9 @@ function sharedDeniedChangeMessage(deniedChanges, snapshot) {
     supportRequests: "Yêu cầu hỗ trợ",
     calendarEvents: "Lịch công việc",
     activityLog: "Lịch sử hoạt động",
-    systemSettings: "Cấu hình hệ thống",
     field: "Cấu hình hệ thống",
   };
   const changes = Array.isArray(deniedChanges) ? deniedChanges : [];
-  const settingConflicts = changes.filter((change) => change.scope === "systemSettings" && change.settingKey);
-  if (settingConflicts.length) {
-    const formatTime = (value) => {
-      const date = new Date(value || "");
-      if (Number.isNaN(date.getTime())) return "thời điểm không xác định";
-      return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
-    };
-    const details = settingConflicts.slice(0, 3).map((change) => {
-      const label = change.settingLabel || change.settingKey;
-      const actor = change.serverUpdatedBy || change.serverUpdatedByUsername || "tài khoản khác";
-      const version = Number(change.serverVersion) > 0 ? ` phiên bản ${change.serverVersion}` : "";
-      return `“${label}” đã được ${actor} cập nhật lúc ${formatTime(change.serverUpdatedAt)}${version}`;
-    });
-    const suffix = settingConflicts.length > 3 ? ` và ${settingConflicts.length - 3} thiết lập khác` : "";
-    return `${details.join("; ")}${suffix}. Thay đổi trùng thiết lập trên thiết bị này chưa được lưu; các thiết lập không trùng đã được gộp.`;
-  }
   const conflictOnly = changes.length > 0 && changes.every((change) => change.reason === "Record changed by another user." || change.reason === "Field changed by another user.");
   const targets = [...new Set(changes.map((change) => labels[change.scope] || "Dữ liệu hệ thống"))].slice(0, 3);
   const targetText = targets.length ? targets.join(", ") : "một số dữ liệu";
@@ -5234,7 +5012,6 @@ function restoreDeniedSharedChanges(currentPayload, remotePayload, deniedChanges
     }
   });
 
-  applySystemSettingsToState(current, current.systemSettings);
   return normalizeStatePayload(current);
 }
 
@@ -5281,10 +5058,7 @@ function buildSharedStatePatch(basePayload, nextPayload, serverBasePayload = bas
   const serverBase = sharedServerBasePayload(serverBasePayload) || cloneStatePayload(base);
   const collections = {};
 
-  const syncCollections = settingsConflictFreeSyncSupported()
-    ? SHARED_SYNC_COLLECTIONS
-    : SHARED_SYNC_COLLECTIONS.filter((collection) => collection !== "systemSettings");
-  syncCollections.forEach((collection) => {
+  SHARED_SYNC_COLLECTIONS.forEach((collection) => {
     const baseRecords = sharedRecordMap(base[collection]);
     const serverBaseRecords = sharedRecordMap(serverBase[collection]);
     const nextRecords = sharedRecordMap(next[collection]);
@@ -5304,10 +5078,7 @@ function buildSharedStatePatch(basePayload, nextPayload, serverBasePayload = bas
     if (upserts.length || deletes.length) collections[collection] = { upserts, deletes };
   });
 
-  // New Edge Functions receive per-key records. Before that deployment is
-  // visible, retain the legacy aggregate fields for wire compatibility.
   const fields = SHARED_SYNC_SCALAR_FIELDS
-    .filter((key) => !settingsConflictFreeSyncSupported() || !["moduleSettings", "systemCustomization"].includes(key))
     .filter((key) => !sharedValuesEqual(base[key], next[key]))
     .map((key) => ({
       key,
@@ -5350,7 +5121,6 @@ function mergeRemoteStateWithUnsyncedChanges(sentPayload, currentPayload, remote
     const rebased = mergeSharedScalarFieldChange(key, sent[key], current[key], merged[key]);
     merged[key] = rebased === null ? current[key] : rebased;
   });
-  applySystemSettingsToState(merged, merged.systemSettings);
   merged.activePeriod = current.activePeriod || merged.activePeriod;
   return normalizeStatePayload(merged);
 }
@@ -5444,7 +5214,6 @@ async function flushSharedStateSync() {
       applyRuntimeKpiCatalogs(state);
       sharedSync.baseState = cloneStatePayload(normalizeStatePayload(payload.state));
       sharedSync.serverBaseState = sharedServerBasePayload(payload.state);
-      confirmOrdinaryCreateFromServer(payload.state, denied);
     } else {
       sharedSync.baseState = cloneStatePayload(snapshot);
       sharedSync.serverBaseState = cloneStatePayload(serverBaseSnapshot);
@@ -5492,52 +5261,30 @@ async function flushSharedStateSync() {
 
 async function refreshSharedState({ force = false } = {}) {
   if (isOfflineFileRuntime() || !sharedSync.session || document.visibilityState === "hidden" || (usingSupabaseSync() && !sharedSync.sessionToken)) return;
-  if (sharedSync.inFlight || sharedSync.refreshInFlight) {
+  if (sharedSync.inFlight) {
     if (force) queueLunaAnnouncementRefresh();
     return;
   }
-  if (Date.now() < sharedSync.refreshBackoffUntil || !force && sharedSync.retryTimer) return;
-  sharedSync.refreshInFlight = true;
-  const sessionToken = sharedSync.sessionToken;
-  const accountId = sharedSync.accountId;
-  const sameSession = () => sharedSync.session && sharedSync.sessionToken === sessionToken && sharedSync.accountId === accountId;
-  const backOff = () => {
-    if (!sameSession()) return;
-    sharedSync.refreshFailures = Math.min(3, sharedSync.refreshFailures + 1);
-    sharedSync.refreshBackoffUntil = Date.now() + Math.min(60000, 12000 * 2 ** sharedSync.refreshFailures) + Math.round(Math.random() * 3000);
-  };
-  try {
-    if (!force && (sharedSync.pending || sharedSync.dirty)) {
-      const healthy = await probeSharedSync({ force: true });
-      if (!sameSession()) return;
-      if (healthy) {
-        sharedSync.pending = true;
-        flushSharedStateSync();
-      } else if (sharedSync.dirty) {
-        scheduleSharedStateRetry();
-      }
-      return;
+  if (!force && (sharedSync.pending || sharedSync.dirty)) {
+    if (await probeSharedSync({ force: true })) {
+      sharedSync.pending = true;
+      flushSharedStateSync();
+    } else if (sharedSync.dirty) {
+      scheduleSharedStateRetry();
     }
-    if (sharedSync.available !== true && !(await probeSharedSync({ force: true }))) { backOff(); return; }
-    if (!sameSession()) return;
-    if (!force && (document.activeElement?.matches("input, textarea, select") || document.querySelector(".modal-backdrop:not(.is-hidden)"))) return;
+    return;
+  }
+  if (sharedSync.available !== true && !(await probeSharedSync({ force: true }))) return;
+  if (!force && (document.activeElement?.matches("input, textarea, select") || document.querySelector(".modal-backdrop:not(.is-hidden)"))) return;
+  try {
     const { response, payload } = await sharedJsonRequest("state", {
       query: !force && sharedSync.revision !== null ? { revision: String(sharedSync.revision) } : {},
     });
-    if (!sameSession()) return;
     if (response.status === 401) {
       handleSharedSessionUnauthorized();
       return;
     }
-    if (!response.ok) {
-      if (response.status >= 500 || response.status === 429) backOff();
-      return;
-    }
-    sharedSync.refreshFailures = 0;
-    sharedSync.refreshBackoffUntil = 0;
-    if (!payload?.state || !Number.isSafeInteger(Number(payload.revision)) || Number(payload.revision) < (sharedSync.revision ?? 0)) return;
-    confirmOrdinaryCreateFromServer(payload.state);
-    if (Number(payload.revision) === sharedSync.revision) return;
+    if (!response.ok || !payload?.state || Number(payload.revision) === sharedSync.revision) return;
     sharedSync.revision = Number(payload.revision) || 0;
     sharedSync.initialized = sharedSync.revision > 0;
     if (sharedSync.pending || sharedSync.dirty) {
@@ -5548,9 +5295,6 @@ async function refreshSharedState({ force = false } = {}) {
     if (force) renderNotificationCenter();
   } catch {
     // Keep the last successful local view while the network is temporarily unavailable.
-    backOff();
-  } finally {
-    sharedSync.refreshInFlight = false;
   }
 }
 
@@ -7131,116 +6875,106 @@ async function stopRecurringTask(taskId) {
   }
 }
 
-function nextRecurringOccurrence(sourceTask, latestTask) {
-  if (!sourceTask || !latestTask || !taskCompletionNeedsReview(latestTask)) return null;
-  const recurrence = normalizeTaskRecurrence(sourceTask);
-  if (recurrence === TASK_RECURRENCE_NONE || sourceTask.recurrenceStoppedAt) return null;
-  const currentDue = String(latestTask.due || latestTask.startDate || "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(currentDue)) return null;
-
-  const dayStep = recurrence === TASK_RECURRENCE_DAILY ? 1 : recurrence === TASK_RECURRENCE_WEEKLY ? 7 : 0;
-  const monthStep = recurrenceStepMonths(recurrence);
-  const anchorDay = Number(sourceTask.recurrenceAnchorDay) || Number(sourceTask.due?.slice(8, 10));
-  const due = dayStep
-    ? addDaysToIsoDate(currentDue, dayStep)
-    : monthStep ? addMonthsToIsoDate(currentDue, monthStep, anchorDay) : "";
-  if (!due || due <= currentDue) return null;
-
-  const startDate = !latestTask.startDate
-    ? due
-    : dayStep
-      ? addDaysToIsoDate(latestTask.startDate, dayStep)
-      : addMonthsToIsoDate(
-        latestTask.startDate,
-        monthStep,
-        Number(sourceTask.startDate?.slice(8, 10)) || Number(latestTask.startDate.slice(8, 10)),
-      );
-  return startDate ? { due, startDate } : null;
-}
-
 function ensureRecurringTasksForPeriod(targetPeriod = recurrenceTargetPeriod()) {
   if (recurringTasksEnsuredPeriod === targetPeriod && recurringTasksEnsuredRevision === derivedStateRevision) {
     return false;
   }
   recurringTasksEnsuredPeriod = targetPeriod;
   recurringTasksEnsuredRevision = derivedStateRevision;
-  if (periodIndex(targetPeriod) < 0) return false;
-  const tasks = Array.isArray(state.tasks) ? state.tasks : [];
+  const targetIndex = periodIndex(targetPeriod);
+  if (targetIndex < 0) return false;
+  const targetEnd = `${targetPeriod}-${padDatePart(daysInMonth(Number(targetPeriod.slice(0, 4)), Number(targetPeriod.slice(5, 7)) - 1))}`;
   const existingKeys = new Set(
-    tasks.map((task) => `${task.recurrenceSeriesId || task.recurrenceSourceId || task.id}|${task.due || ""}`),
+    (state.tasks || []).map((task) => `${task.recurrenceSeriesId || task.recurrenceSourceId || task.id}|${task.due || ""}`),
   );
   const additions = [];
-  tasks
+  (state.tasks || [])
     .filter((task) => normalizeTaskKind(task) === TASK_KIND_REGULAR)
     .filter((task) => !task.recurrenceSourceId)
     .forEach((sourceTask) => {
       const recurrence = normalizeTaskRecurrence(sourceTask);
       if (recurrence === TASK_RECURRENCE_NONE || sourceTask.recurrenceStoppedAt || !sourceTask.due) return;
+      const sourcePeriod = taskPeriod(sourceTask);
+      const sourceIndex = periodIndex(sourcePeriod);
+      if (sourceIndex < 0 || sourceIndex > targetIndex) return;
       const seriesId = sourceTask.recurrenceSeriesId || sourceTask.id;
       const anchorDay = Number(sourceTask.recurrenceAnchorDay) || Number(sourceTask.due.slice(8, 10));
-      const seriesTasks = tasks.filter((task) => `${task.recurrenceSeriesId || task.recurrenceSourceId || task.id}` === String(seriesId));
-      const latestTask = seriesTasks.reduce((latest, task) => {
-        const latestDate = String(latest?.due || latest?.startDate || "");
-        const taskDate = String(task?.due || task?.startDate || "");
-        return taskDate > latestDate ? task : latest;
-      }, sourceTask);
-      const nextOccurrence = nextRecurringOccurrence(sourceTask, latestTask);
-      if (!nextOccurrence) return;
+      const appendRepeatedTask = (due, startDate) => {
+        if (!due) return;
+        const recurringOwner = recurrenceOwnerForDue(sourceTask, due);
+        if (!recurringOwner) return;
+        const key = `${seriesId}|${due}`;
+        if (existingKeys.has(key)) return;
+        existingKeys.add(key);
+        const repeatedTask = applyRecordAudit(
+          {
+            ...sourceTask,
+            id: uid("task"),
+            ownerId: recurringOwner.id,
+            ownerName: recurringOwner.name,
+            startDate: startDate || due,
+            due,
+            dueTime: sourceTask.dueTime || "",
+            status: TASK_STATUS_PREPARING,
+            progress: 0,
+            qualityPercent: "",
+            qualityAssessedAt: "",
+            qualityAssessedById: "",
+            qualityAssessedByName: "",
+            attachments: [],
+            progressReports: [],
+            completedAt: "",
+            completedById: "",
+            completedByName: "",
+            completionReviewStatus: "",
+            completionReviewedAt: "",
+            completionReviewedById: "",
+            completionReviewedByName: "",
+            completionReviewNote: "",
+            lateCompletion: false,
+            recurrence,
+            recurrenceSourceId: sourceTask.id,
+            recurrenceSeriesId: seriesId,
+            recurrenceAnchorDay: anchorDay,
+            recurrenceAnchorDue: sourceTask.recurrenceAnchorDue || sourceTask.due,
+          },
+          null,
+        );
+        additions.push(repeatedTask);
+        const owner = personById(repeatedTask.ownerId);
+        logActivity({
+          action: "Tự tạo định kỳ",
+          module: "Công việc",
+          targetType: "task",
+          targetId: repeatedTask.id,
+          personId: repeatedTask.ownerId,
+          departmentId: owner?.departmentId || "",
+          period: taskPeriod(repeatedTask),
+          title: repeatedTask.title,
+          details: `${taskRecurrenceLabels[recurrence]} · từ công việc gốc ${sourceTask.title} · hoàn thành ${formatTaskDeadline(repeatedTask)}`,
+          score: "0%",
+        });
+      };
 
-      const { due, startDate } = nextOccurrence;
-      const key = `${seriesId}|${due}`;
-      if (existingKeys.has(key)) return;
-      const recurringOwner = recurrenceOwnerForDue(sourceTask, due);
-      if (!recurringOwner) return;
-      existingKeys.add(key);
-      const repeatedTask = applyRecordAudit(
-        {
-          ...sourceTask,
-          id: uid("task"),
-          ownerId: recurringOwner.id,
-          ownerName: recurringOwner.name,
-          startDate,
-          due,
-          dueTime: sourceTask.dueTime || "",
-          status: TASK_STATUS_PREPARING,
-          progress: 0,
-          qualityPercent: "",
-          qualityAssessedAt: "",
-          qualityAssessedById: "",
-          qualityAssessedByName: "",
-          attachments: [],
-          progressReports: [],
-          completedAt: "",
-          completedById: "",
-          completedByName: "",
-          completionReviewStatus: "",
-          completionReviewedAt: "",
-          completionReviewedById: "",
-          completionReviewedByName: "",
-          completionReviewNote: "",
-          lateCompletion: false,
-          recurrence,
-          recurrenceSourceId: sourceTask.id,
-          recurrenceSeriesId: seriesId,
-          recurrenceAnchorDay: anchorDay,
-          recurrenceAnchorDue: sourceTask.recurrenceAnchorDue || sourceTask.due,
-        },
-        null,
-      );
-      additions.push(repeatedTask);
-      const owner = personById(repeatedTask.ownerId);
-      logActivity({
-        action: "Tự tạo định kỳ",
-        module: "Công việc",
-        targetType: "task",
-        targetId: repeatedTask.id,
-        personId: repeatedTask.ownerId,
-        departmentId: owner?.departmentId || "",
-        period: taskPeriod(repeatedTask),
-        title: repeatedTask.title,
-        details: `${taskRecurrenceLabels[recurrence]} · từ công việc gốc ${sourceTask.title} · hoàn thành ${formatTaskDeadline(repeatedTask)}`,
-        score: "0%",
-      });
+      const recurringDayStep = recurrence === TASK_RECURRENCE_DAILY ? 1 : recurrence === TASK_RECURRENCE_WEEKLY ? 7 : 0;
+      if (recurringDayStep) {
+        const anchorDue = sourceTask.recurrenceAnchorDue || sourceTask.due;
+        const daysToTargetStart = Math.max(0, daysBetweenIsoDates(anchorDue, `${targetPeriod}-01`));
+        const firstOffset = Math.max(recurringDayStep, Math.ceil(daysToTargetStart / recurringDayStep) * recurringDayStep);
+        for (let offset = firstOffset; ; offset += recurringDayStep) {
+          const due = addDaysToIsoDate(anchorDue, offset);
+          if (!due || due > targetEnd) break;
+          appendRepeatedTask(due, sourceTask.startDate ? addDaysToIsoDate(sourceTask.startDate, offset) : due);
+        }
+        return;
+      }
+
+      const step = recurrenceStepMonths(recurrence);
+      if (!step || sourceIndex >= targetIndex) return;
+      for (let offset = step; sourceIndex + offset <= targetIndex && offset <= 60; offset += step) {
+        const due = addMonthsToIsoDate(sourceTask.due, offset, anchorDay);
+        appendRepeatedTask(due, sourceTask.startDate ? addMonthsToIsoDate(sourceTask.startDate, offset, Number(sourceTask.startDate.slice(8, 10))) : due);
+      }
     });
   if (!additions.length) return false;
   state.tasks = [...state.tasks, ...additions];
@@ -17366,7 +17100,7 @@ function resetNotificationRuntimeForAccount() {
 }
 
 function notificationCurrentAccountId() {
-  return String(currentAccount()?.id || notificationCenter.accountId || "");
+  return String(currentAccount()?.id || "");
 }
 
 function notificationServerWriteAvailable() {
@@ -17608,8 +17342,6 @@ function setupLunaNotificationPreferences() {
   });
   renderLunaNotificationPreferences();
 }
-
-window.phucThinhRenderLunaNotificationPreferences = renderLunaNotificationPreferences;
 
 function notificationIsScheduledAnnouncementInFuture(item, now = Date.now()) {
   if (String(item?.targetType || "") !== "luna-announcement" || !item?.scheduledAt) return false;
@@ -22720,7 +22452,6 @@ async function saveTaskRecord(record, fileInput, draftAttachments, responseStatu
     alert("Không thể lưu hồ sơ đính kèm vì dung lượng dữ liệu trình duyệt đã đầy. Vui lòng giảm số lượng hoặc dung lượng tệp.");
     return false;
   }
-  if (!existingTask && recordKind === TASK_KIND_REGULAR) trackOrdinaryCreateForSync(auditedRecord);
   resetCallback();
   renderAll();
   return true;
@@ -22728,7 +22459,6 @@ async function saveTaskRecord(record, fileInput, draftAttachments, responseStatu
 
 byId("taskForm").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (ordinaryCreateBusy) return;
   const taskId = byId("taskId").value || uid("task");
   const existingTask = state.tasks.find((task) => task.id === taskId);
   const progressReportOnly = taskDetailInlineEditor?.taskId === taskId && taskDetailInlineEditor.progressReportOnly;
@@ -22740,13 +22470,6 @@ byId("taskForm").addEventListener("submit", async (event) => {
     setTaskOwnerPickerOpen(true);
     return;
   }
-  const draftKey = { title: byId("taskTitle").value, ownerId, projectId: byId("taskProjectId").value, due: byId("taskDue").value };
-  if (!existingTask && [...ordinaryCreateSync.values()].some((item) =>
-    item.accountId === currentAccount()?.id && ordinaryCreateMatches(item.record, draftKey, ordinaryCreateSyncFields.slice(1)))) {
-    alert("Công việc này đang chờ đồng bộ. Không cần tạo lại.");
-    return;
-  }
-  ordinaryCreateBusy = true;
   const saved = await saveTaskRecord(
     {
       id: taskId,
@@ -22779,7 +22502,7 @@ byId("taskForm").addEventListener("submit", async (event) => {
     existingTask && (progressReportOnly || taskNote !== String(existingTask.note || "").trim()) ? taskNote : "",
     resetTaskForm,
     progressReportOnly,
-  ).finally(() => { ordinaryCreateBusy = false; });
+  );
   if (saved) window.virtualAssistantTaskWizardSaved?.(taskId);
   if (saved && taskDetailInlineEditor?.taskId === taskId) {
     restoreTaskDetailInlineEditor();

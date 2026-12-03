@@ -14167,7 +14167,7 @@ html.is-authenticated #loginScreen,
   max-width: 100%;
   max-height: none !important;
   justify-self: center;
-  overflow: hidden !important;
+  overflow: visible !important;
   padding: 9px;
   background: #f7fafc;
 }
@@ -14781,13 +14781,21 @@ html.is-authenticated #loginScreen,
   }
 }
 
-/* Theme artwork sized to sit inside the header with a soft wash under brand text. */
+/* Full-bleed theme artwork with a soft wash under the brand text. */
 .topbar {
-  height: 76px !important;
-  min-height: 76px !important;
-  max-height: 76px !important;
+  height: 86px !important;
+  min-height: 86px !important;
+  max-height: 86px !important;
   isolation: isolate;
-  overflow: hidden !important;
+  overflow: visible !important;
+}
+
+@media (max-width: 1320px) and (min-width: 769px) {
+  .topbar {
+    height: auto !important;
+    min-height: 86px !important;
+    max-height: none !important;
+  }
 }
 
 .topbar::before {
@@ -14809,8 +14817,8 @@ html.is-authenticated #loginScreen,
   inset: 0;
   z-index: 0;
   display: block;
-  width: auto;
-  height: auto;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 
@@ -14818,9 +14826,9 @@ html.is-authenticated #loginScreen,
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: fill;
   object-position: center;
-  filter: saturate(0.92) brightness(1.02);
+  filter: saturate(1.12) contrast(1.04);
 }
 
 .topbar-visual-scene.is-theme-changing {
@@ -14893,9 +14901,7 @@ html.is-authenticated #loginScreen,
 
 @media (max-width: 1320px) and (min-width: 769px) {
   .topbar {
-    height: 76px !important;
     min-height: 76px !important;
-    max-height: 76px !important;
   }
 }
 
@@ -14936,12 +14942,8 @@ html.is-authenticated #loginScreen,
     background: linear-gradient(90deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.9) 38%, rgba(255, 255, 255, 0.7) 72%, rgba(255, 255, 255, 0.24) 100%);
   }
 
-  .topbar-visual {
-    inset: 0;
-  }
-
   .topbar-visual-scene {
-    object-fit: contain;
+    object-fit: cover;
   }
 
   .mobile-bottom-nav .bottom-nav-item .nav-icon {
