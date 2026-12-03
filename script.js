@@ -1646,6 +1646,9 @@ const sharedSync = {
   retryTimer: 0,
   retryAttempt: 0,
   refreshTimer: 0,
+  refreshInFlight: false,
+  refreshBackoffUntil: 0,
+  refreshFailures: 0,
   authCheckTimer: 0,
   authCheckInFlight: false,
   authCheckAttempt: 0,
@@ -2935,16 +2938,33 @@ function loadState() {
   }
 }
 
+let stateCacheQuotaFailure = null;
+function writeSmallBrowserStateCache(serialized) {
+  // IndexedDB remains the durable store. Do not repeatedly try the same
+  // oversized payload, and let a smaller payload retry immediately.
+  const size = serialized.length;
+  if (durableStateRestoreComplete && stateCacheQuotaFailure &&
+      size >= stateCacheQuotaFailure.size && Date.now() < stateCacheQuotaFailure.until) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, serialized);
+    stateCacheQuotaFailure = null;
+    if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
+  } catch (error) {
+    if (error?.name !== "QuotaExceededError") {
+      console.warn("Unable to update local state cache:", error);
+      return;
+    }
+    const alreadyReported = stateCacheQuotaFailure && Date.now() < stateCacheQuotaFailure.until;
+    stateCacheQuotaFailure = { size, until: Date.now() + 60000 };
+    if (!alreadyReported) console.warn("Local state cache limit reached; continuing with IndexedDB where available.");
+  }
+}
+
 function persistState() {
   cancelScheduledStatePersistence();
   invalidateDerivedState();
   const serialized = JSON.stringify(state);
-  try {
-    localStorage.setItem(STORAGE_KEY, serialized);
-    if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
-  } catch (error) {
-    console.warn("Local state cache is full; using durable browser storage:", error);
-  }
+  writeSmallBrowserStateCache(serialized);
   if (durableStateRestoreComplete) {
     durableStateWritePromise = durableStateWritePromise
       .catch(() => {})
@@ -2981,12 +3001,7 @@ function scheduleStatePersistence() {
     statePersistenceIdleHandle = 0;
     statePersistenceQueued = false;
     const serialized = JSON.stringify(state);
-    try {
-      localStorage.setItem(STORAGE_KEY, serialized);
-      if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
-    } catch (error) {
-      console.warn("Local state cache is full; using durable browser storage:", error);
-    }
+    writeSmallBrowserStateCache(serialized);
     if (durableStateRestoreComplete) {
       durableStateWritePromise = durableStateWritePromise
         .catch(() => {})
@@ -4584,7 +4599,8 @@ function scheduleSharedStateRetry() {
 
 function scheduleSharedStateRefresh({ immediate = false } = {}) {
   if (isOfflineFileRuntime() || sharedSync.refreshTimer || !sharedSync.session || (usingSupabaseSync() && !sharedSync.sessionToken)) return;
-  const delay = immediate ? Math.round(Math.random() * 1200) : SHARED_SYNC_REFRESH_MS + Math.round(Math.random() * SHARED_SYNC_REFRESH_JITTER_MS);
+  const normalDelay = immediate ? Math.round(Math.random() * 1200) : SHARED_SYNC_REFRESH_MS + Math.round(Math.random() * SHARED_SYNC_REFRESH_JITTER_MS);
+  const delay = Math.max(normalDelay, sharedSync.refreshBackoffUntil - Date.now());
   sharedSync.refreshTimer = window.setTimeout(async () => {
     sharedSync.refreshTimer = 0;
     await refreshSharedState();
@@ -4603,6 +4619,8 @@ function stopSharedStateRefresh() {
   sharedSync.timer = 0;
   sharedSync.idleTimer = 0;
   sharedSync.refreshTimer = 0;
+  sharedSync.refreshBackoffUntil = 0;
+  sharedSync.refreshFailures = 0;
   sharedSync.retryTimer = 0;
   sharedSync.authCheckTimer = 0;
   sharedSync.authCheckInFlight = false;
@@ -5261,30 +5279,51 @@ async function flushSharedStateSync() {
 
 async function refreshSharedState({ force = false } = {}) {
   if (isOfflineFileRuntime() || !sharedSync.session || document.visibilityState === "hidden" || (usingSupabaseSync() && !sharedSync.sessionToken)) return;
-  if (sharedSync.inFlight) {
+  if (sharedSync.inFlight || sharedSync.refreshInFlight) {
     if (force) queueLunaAnnouncementRefresh();
     return;
   }
-  if (!force && (sharedSync.pending || sharedSync.dirty)) {
-    if (await probeSharedSync({ force: true })) {
-      sharedSync.pending = true;
-      flushSharedStateSync();
-    } else if (sharedSync.dirty) {
-      scheduleSharedStateRetry();
-    }
-    return;
-  }
-  if (sharedSync.available !== true && !(await probeSharedSync({ force: true }))) return;
-  if (!force && (document.activeElement?.matches("input, textarea, select") || document.querySelector(".modal-backdrop:not(.is-hidden)"))) return;
+  if (Date.now() < sharedSync.refreshBackoffUntil || !force && sharedSync.retryTimer) return;
+  sharedSync.refreshInFlight = true;
+  const sessionToken = sharedSync.sessionToken;
+  const accountId = sharedSync.accountId;
+  const sameSession = () => sharedSync.session && sharedSync.sessionToken === sessionToken && sharedSync.accountId === accountId;
+  const backOff = () => {
+    if (!sameSession()) return;
+    sharedSync.refreshFailures = Math.min(3, sharedSync.refreshFailures + 1);
+    sharedSync.refreshBackoffUntil = Date.now() + Math.min(60000, 12000 * 2 ** sharedSync.refreshFailures) + Math.round(Math.random() * 3000);
+  };
   try {
+    if (!force && (sharedSync.pending || sharedSync.dirty)) {
+      const healthy = await probeSharedSync({ force: true });
+      if (!sameSession()) return;
+      if (healthy) {
+        sharedSync.pending = true;
+        flushSharedStateSync();
+      } else if (sharedSync.dirty) {
+        scheduleSharedStateRetry();
+      }
+      return;
+    }
+    if (sharedSync.available !== true && !(await probeSharedSync({ force: true }))) { backOff(); return; }
+    if (!sameSession()) return;
+    if (!force && (document.activeElement?.matches("input, textarea, select") || document.querySelector(".modal-backdrop:not(.is-hidden)"))) return;
     const { response, payload } = await sharedJsonRequest("state", {
       query: !force && sharedSync.revision !== null ? { revision: String(sharedSync.revision) } : {},
     });
+    if (!sameSession()) return;
     if (response.status === 401) {
       handleSharedSessionUnauthorized();
       return;
     }
-    if (!response.ok || !payload?.state || Number(payload.revision) === sharedSync.revision) return;
+    if (!response.ok) {
+      if (response.status >= 500 || response.status === 429) backOff();
+      return;
+    }
+    sharedSync.refreshFailures = 0;
+    sharedSync.refreshBackoffUntil = 0;
+    if (!payload?.state || !Number.isSafeInteger(Number(payload.revision)) || Number(payload.revision) < (sharedSync.revision ?? 0)) return;
+    if (Number(payload.revision) === sharedSync.revision) return;
     sharedSync.revision = Number(payload.revision) || 0;
     sharedSync.initialized = sharedSync.revision > 0;
     if (sharedSync.pending || sharedSync.dirty) {
@@ -5295,6 +5334,9 @@ async function refreshSharedState({ force = false } = {}) {
     if (force) renderNotificationCenter();
   } catch {
     // Keep the last successful local view while the network is temporarily unavailable.
+    backOff();
+  } finally {
+    sharedSync.refreshInFlight = false;
   }
 }
 
@@ -16076,7 +16118,7 @@ function registerPwaForUpdates() {
   }
   if (!pwaRegistrationPromise) {
     pwaRegistrationPromise = navigator.serviceWorker
-      .register(new URL(`service-worker.js?v=${encodeURIComponent(APP_VERSION)}`, window.location.href).href, { updateViaCache: "none" })
+      .register(new URL(`service-worker.js?v=${encodeURIComponent(`${APP_VERSION}-privacy-io1`)}`, window.location.href).href, { updateViaCache: "none" })
       .then((registration) => {
         const activateWaitingWorker = () => registration.waiting?.postMessage({ type: "SKIP_WAITING" });
         activateWaitingWorker();

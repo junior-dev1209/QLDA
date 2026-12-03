@@ -1,5 +1,5 @@
 const RELEASE_VERSION = "3.4.119";
-const CACHE_NAME = `phuc-thinh-kpi-v${RELEASE_VERSION.replace(/\D/g, "")}`;
+const CACHE_NAME = `phuc-thinh-kpi-v${RELEASE_VERSION.replace(/\D/g, "")}-privacy-io1-privacy1`;
 const APP_SHELL = [
   "index.html",
   "styles.css",
@@ -10,7 +10,6 @@ const APP_SHELL = [
   "document-templates.css",
   "document-templates.js",
   "auth-bootstrap.js",
-  "people-data.js",
   "gpmb-workflow-data.js",
   "supabase-config.js",
   "script.js",
@@ -44,7 +43,7 @@ const APP_SHELL = [
   "assets/luna-outfit-rose.webp",
   "assets/luna-outfit-heritage.webp",
   "assets/luna-outfit-anniversary.webp",
-].map((asset) => `./${asset}?v=${encodeURIComponent(RELEASE_VERSION)}`);
+].map((asset) => `./${asset}?v=${encodeURIComponent(asset === "script.js" ? `${RELEASE_VERSION}-privacy-io1` : RELEASE_VERSION)}`);
 const APP_SHELL_URLS = new Set(APP_SHELL.map((asset) => new URL(asset, self.registration.scope).href));
 const NAVIGATION_FALLBACK = new URL(APP_SHELL[0], self.registration.scope).href;
 
@@ -65,7 +64,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => key.startsWith("phuc-thinh-kpi-") && key !== CACHE_NAME).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -73,6 +72,10 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && /\/(?:1)?people-data\.js$/i.test(url.pathname)) {
+    event.respondWith(new Response(null, { status: 410, headers: { "Cache-Control": "no-store" } }));
+    return;
+  }
   if (url.origin !== self.location.origin || url.pathname.includes("/api/")) return;
 
   if (event.request.mode === "navigate") {
