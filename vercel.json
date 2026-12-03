@@ -1,0 +1,11 @@
+{
+  "routes": [
+    {
+      "src": "/(?:.*/)?(?:1)?people-data\\.js$",
+      "status": 410,
+      "headers": {
+        "Cache-Control": "no-store"
+      }
+    }
+  ]
+}

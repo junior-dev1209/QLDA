@@ -1,5 +1,5 @@
 const RELEASE_VERSION = "3.4.130";
-const CACHE_NAME = `phuc-thinh-kpi-v${RELEASE_VERSION.replace(/\D/g, "")}`;
+const CACHE_NAME = `phuc-thinh-kpi-v${RELEASE_VERSION.replace(/\D/g, "")}-privacy1`;
 const APP_SHELL = [
   "index.html",
   "styles.css",
@@ -10,7 +10,6 @@ const APP_SHELL = [
   "document-templates.css",
   "document-templates.js",
   "auth-bootstrap.js",
-  "people-data.js",
   "gpmb-workflow-data.js",
   "supabase-config.js",
   "script.js",
@@ -50,7 +49,7 @@ const NAVIGATION_FALLBACK = new URL(APP_SHELL[0], self.registration.scope).href;
 
 async function precacheReleaseShell() {
   const cache = await caches.open(CACHE_NAME);
-  await Promise.all(APP_SHELL.map(async (asset) => {
+  await Promise.allSettled(APP_SHELL.map(async (asset) => {
     const request = new Request(asset, { cache: "reload" });
     const response = await fetch(request);
     if (!response.ok) throw new Error(`Unable to cache ${asset}: ${response.status}`);
@@ -65,7 +64,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => key.startsWith("phuc-thinh-kpi-") && !key.endsWith("-privacy1")).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -73,6 +72,10 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
+  if (url.origin === self.location.origin && /\/(?:1)?people-data\.js$/i.test(url.pathname)) {
+    event.respondWith(new Response(null, { status: 410, headers: { "Cache-Control": "no-store" } }));
+    return;
+  }
   if (url.origin !== self.location.origin || url.pathname.includes("/api/")) return;
 
   if (event.request.mode === "navigate") {
