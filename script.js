@@ -1,4 +1,68 @@
 const STORAGE_KEY = "phuc-thinh-workforce-kpi-v1";
+const ordinaryCreateSync = new Map();
+let ordinaryCreateBusy = false;
+let ordinaryCreateStatusTimer;
+const ordinaryCreateSyncFields = ["id", "title", "ownerId", "projectId", "due"];
+function ordinaryCreateMatches(a, b, fields = ordinaryCreateSyncFields) {
+  return fields.every((key) => String(a?.[key] ?? "").trim() === String(b?.[key] ?? "").trim());
+}
+function taskCreateSyncStatus(message) {
+  const node = byId("taskCreateSyncStatus");
+  if (!node) return;
+  node.textContent = message;
+  node.hidden = !message;
+}
+function renderOrdinaryCreateSync(confirmed = 0, rejected = 0) {
+  clearTimeout(ordinaryCreateStatusTimer);
+  const accountId = currentAccount()?.id;
+  for (const [id, item] of ordinaryCreateSync) if (item.accountId !== accountId) ordinaryCreateSync.delete(id);
+  const pending = [...ordinaryCreateSync.values()];
+  const old = pending.length && Date.now() - Math.min(...pending.map((item) => item.since)) >= 30000;
+  const messages = [];
+  if (rejected) messages.push(`Máy chủ từ chối lưu ${rejected} công việc. Kiểm tra thông báo đồng bộ.`);
+  if (confirmed) messages.push(`Đã lưu ${confirmed} công việc lên máy chủ.`);
+  if (pending.length) messages.push(old
+    ? `${pending.length} công việc chưa được máy chủ xác nhận. Đừng tạo lại cùng công việc.`
+    : `Đang đồng bộ ${pending.length} công việc. Chưa lưu lên máy chủ.`);
+  taskCreateSyncStatus(messages.join(" "));
+  if (pending.length && !old) ordinaryCreateStatusTimer = setTimeout(() => renderOrdinaryCreateSync(), 30000 - (Date.now() - Math.min(...pending.map((item) => item.since))));
+}
+function trackOrdinaryCreateForSync(record) {
+  if (isOfflineFileRuntime()) return;
+  const accountId = currentAccount()?.id;
+  if (!accountId || !sharedSync.session) {
+    taskCreateSyncStatus("Đã ghi trên máy này. Chưa có phiên đồng bộ để xác nhận lưu lên máy chủ.");
+    return;
+  }
+  ordinaryCreateSync.set(String(record.id), {
+    record: Object.fromEntries(ordinaryCreateSyncFields.map((key) => [key, record[key]])),
+    accountId,
+    since: Date.now(),
+  });
+  renderOrdinaryCreateSync();
+}
+function confirmOrdinaryCreateFromServer(server, denied = []) {
+  if (!ordinaryCreateSync.size || !Array.isArray(server?.tasks)) return;
+  const accountId = currentAccount()?.id;
+  const rows = new Map();
+  for (const row of server.tasks) {
+    const id = String(row?.id ?? "");
+    if (!ordinaryCreateSync.has(id)) continue;
+    rows.set(id, rows.has(id) ? null : row);
+  }
+  let confirmed = 0, rejected = 0;
+  for (const [id, item] of ordinaryCreateSync) {
+    if (item.accountId !== accountId) { ordinaryCreateSync.delete(id); continue; }
+    if (denied.some((change) => change?.scope === "tasks" && String(change?.id) === id)) {
+      ordinaryCreateSync.delete(id);
+      rejected += 1;
+    } else if (rows.get(id) && ordinaryCreateMatches(item.record, rows.get(id))) {
+      ordinaryCreateSync.delete(id);
+      confirmed += 1;
+    }
+  }
+  if (confirmed || rejected) renderOrdinaryCreateSync(confirmed, rejected);
+}
 const SESSION_KEY = "phuc-thinh-current-account-v1";
 const APP_VERSION = "3.4.130";
 const ACTIVE_VIEW_KEY_PREFIX = "phuc-thinh-active-view-v1";
@@ -4405,6 +4469,7 @@ async function adoptSharedState(payload, { render = true } = {}) {
   applyRuntimeKpiCatalogs(state);
   sharedSync.baseState = cloneStatePayload(normalized);
   sharedSync.serverBaseState = sharedServerBasePayload(payload);
+  confirmOrdinaryCreateFromServer(payload);
   persistState();
   const migrationResults = await Promise.all([
     migrateBulletinMediaToIndexedDb(),
@@ -5352,6 +5417,7 @@ async function flushSharedStateSync() {
       applyRuntimeKpiCatalogs(state);
       sharedSync.baseState = cloneStatePayload(normalizeStatePayload(payload.state));
       sharedSync.serverBaseState = sharedServerBasePayload(payload.state);
+      confirmOrdinaryCreateFromServer(payload.state, denied);
     } else {
       sharedSync.baseState = cloneStatePayload(snapshot);
       sharedSync.serverBaseState = cloneStatePayload(serverBaseSnapshot);
@@ -22602,6 +22668,7 @@ async function saveTaskRecord(record, fileInput, draftAttachments, responseStatu
     alert("Không thể lưu hồ sơ đính kèm vì dung lượng dữ liệu trình duyệt đã đầy. Vui lòng giảm số lượng hoặc dung lượng tệp.");
     return false;
   }
+  if (!existingTask && recordKind === TASK_KIND_REGULAR) trackOrdinaryCreateForSync(auditedRecord);
   resetCallback();
   renderAll();
   return true;
@@ -22609,6 +22676,7 @@ async function saveTaskRecord(record, fileInput, draftAttachments, responseStatu
 
 byId("taskForm").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (ordinaryCreateBusy) return;
   const taskId = byId("taskId").value || uid("task");
   const existingTask = state.tasks.find((task) => task.id === taskId);
   const progressReportOnly = taskDetailInlineEditor?.taskId === taskId && taskDetailInlineEditor.progressReportOnly;
@@ -22620,6 +22688,13 @@ byId("taskForm").addEventListener("submit", async (event) => {
     setTaskOwnerPickerOpen(true);
     return;
   }
+  const draftKey = { title: byId("taskTitle").value, ownerId, projectId: byId("taskProjectId").value, due: byId("taskDue").value };
+  if (!existingTask && [...ordinaryCreateSync.values()].some((item) =>
+    item.accountId === currentAccount()?.id && ordinaryCreateMatches(item.record, draftKey, ordinaryCreateSyncFields.slice(1)))) {
+    alert("Công việc này đang chờ đồng bộ. Không cần tạo lại.");
+    return;
+  }
+  ordinaryCreateBusy = true;
   const saved = await saveTaskRecord(
     {
       id: taskId,
@@ -22652,7 +22727,7 @@ byId("taskForm").addEventListener("submit", async (event) => {
     existingTask && (progressReportOnly || taskNote !== String(existingTask.note || "").trim()) ? taskNote : "",
     resetTaskForm,
     progressReportOnly,
-  );
+  ).finally(() => { ordinaryCreateBusy = false; });
   if (saved) window.virtualAssistantTaskWizardSaved?.(taskId);
   if (saved && taskDetailInlineEditor?.taskId === taskId) {
     restoreTaskDetailInlineEditor();
