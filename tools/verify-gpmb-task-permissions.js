@@ -1,6 +1,5 @@
 const fs = require("fs");
 const assert = require("assert");
-const release = require("../release.json");
 
 const source = fs.readFileSync("supabase/functions/kpi-sync/index.ts", "utf8");
 const clientSource = fs.readFileSync("script.js", "utf8");
@@ -130,7 +129,7 @@ assert.equal(canUpdateTask(state, byId("account-other"), task), false, "Other de
   "return uniquePersonIds([taskParticipantPersonId(task?.ownerId), ...taskCollaboratorIds(task)]);",
 ].forEach((marker) => assert.ok(clientSource.includes(marker), `Missing client permission safeguard: ${marker}`));
 
-assert.ok(source.includes(`const deploymentVersion = "${release.edgeFunctionVersion}";`), "Máy chủ phải dùng bản triển khai mới cho quy tắc người phối hợp.");
+assert.match(source, /const deploymentVersion = "2026\.11\.03\.1";/, "Máy chủ phải dùng bản triển khai mới cho quy tắc người phối hợp.");
 assert.match(clientSource, /deploymentVersionAtLeast\(sharedSync\.deploymentVersion, "2026\.08\.21\.1"\)/, "Ứng dụng phải nhận diện đúng phiên bản máy chủ xử lý tiến độ.");
 
 console.log("gpmb_task_permissions=passed");

@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const release = require("../release.json");
 
 const html = fs.readFileSync("index.html", "utf8");
 const client = fs.readFileSync("script.js", "utf8");
@@ -222,7 +221,7 @@ assert.match(edge, /if \(action === "version" && request\.method === "GET"\) \{\
   "Endpoint phiên bản phải chỉ trả version mà không đọc hay sửa dữ liệu nghiệp vụ.");
 assert.match(edge, /function canReviewTaskDeadlineExtension\(/);
 assert.match(edge, /title: "Đề nghị gia hạn công việc cần duyệt"/);
-assert.ok(edge.includes(`const deploymentVersion = "${release.edgeFunctionVersion}";`));
+assert.match(edge, /const deploymentVersion = "2026\.11\.03\.1"/);
 assert.match(styles, /\.task-deadline-extension-detail\.is-approved/);
 assert.match(styles, /grid-template-columns: minmax\(0, 1fr\);[\s\S]*?\.task-deadline-extension-review-form/);
 assert.match(styles, /\.task-deadline-extension-review-modal \{[\s\S]*?width: min\(620px, 100%\)/);

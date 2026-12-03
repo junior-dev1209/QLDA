@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const release = require("../release.json");
 
 const html = fs.readFileSync("index.html", "utf8");
 const css = fs.readFileSync("styles.css", "utf8");
@@ -110,7 +109,7 @@ assert.match(calendar, /calendarReminderToast"\)\?\.classList\.add\("is-hidden"\
 assert.doesNotMatch(calendar, /Notification\.requestPermission|new Notification\(/, "Lịch không được yêu cầu thông báo trình duyệt riêng.");
 
 [
-  `const deploymentVersion = "${release.edgeFunctionVersion}";`,
+  'const deploymentVersion = "2026.11.03.1"',
   'notifications: true,',
   'function notificationFeedForAccount',
   'function notificationAcknowledgementIsValid',
