@@ -5,7 +5,7 @@ const PASSWORD_HASH_ALGORITHM = 'pbkdf2-sha256-v1';
 const PASSWORD_HASH_ITERATIONS = 310000;
 const PASSWORD_SALT_BYTES = 16;
 const PASSWORD_HASH_BYTES = 32;
-const SYNC_DEPLOYMENT_VERSION = '2026.11.11.3';
+const SYNC_DEPLOYMENT_VERSION = '2026.11.06.1';
 
 /*
  * Shared state API for the Phuc Thinh workforce application.
@@ -808,9 +808,6 @@ function defaultState(): array
         'activePeriod' => gmdate('Y-m'),
         'people' => [],
         'tasks' => [],
-        'gpmbWorkflows' => [],
-        'gpmbCases' => [],
-        'publicInvestmentAppraisals' => [],
         'calendarEvents' => [],
         'projectCatalog' => [],
         'bulletins' => [],
@@ -921,7 +918,7 @@ function isViableInitialState(array $state): bool
 
 function stateReplacementRemovesUnsafeAmountOfData(array $current, array $next): bool
 {
-    $protected = ['people', 'tasks', 'gpmbWorkflows', 'gpmbCases', 'publicInvestmentAppraisals', 'bulletins', 'archiveRecords', 'evaluations', 'departmentEvaluations', 'accounts'];
+    $protected = ['people', 'tasks', 'bulletins', 'archiveRecords', 'evaluations', 'departmentEvaluations', 'accounts'];
     $critical = ['people', 'tasks', 'accounts'];
     $currentTotal = 0;
     $nextTotal = 0;
