@@ -1,13 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.107.0";
 import { gpmbWorkflowTemplate } from "./gpmb-workflow-template.ts";
-import { createTaskStorageProbe, createTaskRecordGateway, createTaskCommitLane, taskCommandRetryDelay, type TaskCreateArrayProjection } from "./task-storage.ts";
-import { cloneTaskDependencyContext, runTaskDependencyRules, taskDependencyRecords, appendTaskCommandActivity, appendTaskCommandNotification, taskRecurrenceActivityRows, TaskMetadataRequired, guardTaskColdMetadata, unwrapTaskColdMetadata, ordinaryDependencyTask } from "./task-command-dependencies.ts";
-import { createIdentityLookup } from "./task-identity-index.ts";
-import { createProjectionTableResolver } from "./projection-table.ts";
-import { assertTaskCommandReceipt, taskCommandReceiptResult, TaskCommandConflictError, type TaskCommandCommit } from "./task-command-store.ts";
-import { taskCommandChanges } from "./task-command-response.ts";
-import { nextTaskOccurrence } from "./task-recurrence.ts";
-import { parseTaskPageQuery, taskQueryStatuses, taskQueryPending, taskQueryStopped, taskQueryMatchesStatus, taskQueryCompare, taskQueryNormalized, taskQueryWorkMeta } from "./task-query.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
 const legacyServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -25,7 +17,7 @@ const presenceWindowMs = 2 * 60 * 1000;
 const sessionLastSeenUpdateIntervalMs = 45 * 1000;
 const usageHistoryMonths = 12;
 const loginEventRetentionDays = 400;
-const deploymentVersion = "2026.12.01.1";
+const deploymentVersion = "2026.11.06.1";
 const lunaAnnouncementTopic = "luna-system-announcements";
 const lunaAiApiKey = Deno.env.get("OPENAI_API_KEY") || "";
 const lunaAiModel = Deno.env.get("OPENAI_MODEL") || "gpt-6-luna";
@@ -34,17 +26,16 @@ const passwordHashIterations = 310_000;
 const passwordSaltBytes = 16;
 const passwordHashBytes = 32;
 
-const collections = ["people", "calendarEvents", "tasks", "gpmbWorkflows", "gpmbCases", "publicInvestmentAppraisals", "publicInvestmentProjects", "projectCatalog", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts", "supportRequests", "notifications", "activityLog", "systemSettings"] as const;
+const collections = ["people", "calendarEvents", "tasks", "gpmbWorkflows", "projectCatalog", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts", "supportRequests", "notifications", "activityLog", "systemSettings"] as const;
 const scalarFields = ["moduleSettings", "systemCustomization", "departments", "roles", "behaviorRules", "importedPeopleVersion", "canBoGpmbKpiCatalogVersion", "nhanVienTongHopGpmbKpiCatalogVersion", "sectionHeadKpiCatalogVersion", "personalKpiClassificationVersion", "kpiPeriodLocks", "deletedIds"] as const;
 const moduleAccessRoles = ["director", "manager", "deputy_manager", "section_head", "employee"] as const;
-const configurableModules = ["dashboard", "bulletin", "archive", "people", "tasks", "public-investment-projects", "calendar", "department-evaluations", "evaluations", "history", "accounts", "rules", "help"] as const;
+const configurableModules = ["dashboard", "bulletin", "archive", "people", "tasks", "calendar", "department-evaluations", "evaluations", "history", "accounts", "rules", "help"] as const;
 const moduleDefaultRoleAccess: Record<string, string[]> = {
   dashboard: ["director"],
   bulletin: [...moduleAccessRoles],
   archive: [...moduleAccessRoles],
   people: ["director", "manager", "deputy_manager"],
   tasks: [...moduleAccessRoles],
-  "public-investment-projects": [...moduleAccessRoles],
   calendar: [...moduleAccessRoles],
   "department-evaluations": ["director", "manager", "deputy_manager"],
   evaluations: [...moduleAccessRoles],
@@ -53,11 +44,11 @@ const moduleDefaultRoleAccess: Record<string, string[]> = {
   rules: [...moduleAccessRoles],
   help: [...moduleAccessRoles],
 };
-const moduleSettingsVersion = 6;
+const moduleSettingsVersion = 3;
 type CollectionName = (typeof collections)[number];
 type ScalarField = (typeof scalarFields)[number];
 type JsonRecord = Record<string, unknown>;
-type RecordProjectionTable = "people" | "tasks" | "task_progress_reports" | "evaluations" | "kpi_catalog" | "activity_log" | "notifications" | "gpmb_workflows" | "gpmb_cases" | "public_investment_appraisals" | "public_investment_projects";
+type RecordProjectionTable = "people" | "tasks" | "task_progress_reports" | "evaluations" | "kpi_catalog" | "activity_log" | "notifications" | "gpmb_workflows";
 type OnlineAccount = {
   accountId: string;
   displayName: string;
@@ -84,7 +75,6 @@ class InvalidJsonPayloadError extends Error {}
 class PayloadTooLargeError extends Error {}
 class SharedStateUninitializedError extends Error {}
 class UnsafeBulkDeletionError extends Error {}
-class AuthenticationRequiredError extends Error {}
 
 if (!supabaseUrl || !serviceRoleKey) {
   throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
@@ -93,44 +83,11 @@ if (!supabaseUrl || !serviceRoleKey) {
 const admin = createClient(supabaseUrl, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
-const transactionalTaskStorage = createTaskStorageProbe(async () => await admin
-  .from("kpi_task_storage_state").select("schema_version, source_mode").eq("id", stateId).maybeSingle());
-const taskRecords = createTaskRecordGateway({
-  rpc: async (name, params) => {
-    const started = performance.now();
-    const result = await admin.rpc(name, params);
-    if (result.error) Object.assign(result.error, { taskRpcName: name, taskRpcMs: Math.round(performance.now()-started) });
-    if (Deno.env.get("KPI_TASK_METRICS") === "1") console.log(JSON.stringify({ event: "task-rpc", name,
-      ms: Math.round(performance.now()-started), rows: Array.isArray(result.data) ? result.data.length : null,
-      code: result.error?.code || null, rebased: Array.isArray(result.data) ? result.data[0]?.rebased : undefined }));
-    return result;
-  },
-  legacyRead: () => admin.from("kpi_shared_state").select("revision, state, updated_at").eq("id", stateId).maybeSingle(),
-  modeRead: () => admin.from("kpi_task_storage_state").select("schema_version, source_mode").eq("id", stateId).maybeSingle(),
-}, { now: () => performance.now(), ttlMs: 15_000, maxCharacters: 1_000_000, maxTasks: 2_000, checkpoint: true, metadata: true, cold: true, wire: true });
-const identityRecord = createIdentityLookup();
-const acquireTaskRequest = createTaskCommitLane(16, 20_000, 2);
-const projectionTableName = createProjectionTableResolver(async (table) => await admin.from(table).select("id").limit(0));
-
-async function commitSharedState(params: Record<string, unknown>, actorId = "", sessionHash = "") {
-  const result = await taskRecords.commitState(params, actorId, sessionHash);
-  if (result.error?.code === "KPA01") throw new AuthenticationRequiredError("Authentication required.");
-  return result;
-}
 
 type StateSnapshot = {
   revision: number;
   updatedAt: string;
   state: JsonRecord;
-  sourceMode?: string;
-  taskVersions?: Record<string, number>;
-  partialTaskIds?: Set<string>;
-  checkpointEpoch?: number;
-  metadataEpoch?: number;
-  coldProjected?: boolean;
-  appendProjected?: boolean;
-  arrayBaseHashes?: Record<string, string>;
-  createArrayProjection?: TaskCreateArrayProjection;
 };
 type StateMetadata = Omit<StateSnapshot, "state">;
 
@@ -145,23 +102,6 @@ type StatePatch = {
   collections?: Partial<Record<CollectionName, { upserts?: MutationEntry[]; deletes?: MutationEntry[] }>>;
   fields?: Array<{ key: ScalarField; value: unknown; baseValue?: unknown }>;
 };
-
-type TaskCommandName =
-  | "save-task"
-  | "update-progress"
-  | "submit-completion"
-  | "review-completion"
-  | "request-extension"
-  | "review-extension";
-
-const taskCommandNames = new Set<TaskCommandName>([
-  "save-task",
-  "update-progress",
-  "submit-completion",
-  "review-completion",
-  "request-extension",
-  "review-extension",
-]);
 
 type KpiCatalogUpdate = {
   departments: JsonRecord[];
@@ -192,9 +132,6 @@ const projectionTableByCollection: Partial<Record<CollectionName, RecordProjecti
   people: "people",
   tasks: "tasks",
   gpmbWorkflows: "gpmb_workflows",
-  gpmbCases: "gpmb_cases",
-  publicInvestmentAppraisals: "public_investment_appraisals",
-  publicInvestmentProjects: "public_investment_projects",
   evaluations: "evaluations",
   notifications: "notifications",
   activityLog: "activity_log",
@@ -301,16 +238,7 @@ function normalizeModuleSettings(value: unknown): JsonRecord {
   const source = isRecord(value) ? value : {};
   const migrateLegacyDefaults = Number(source.schemaVersion || 0) < moduleSettingsVersion;
   const modules = Object.fromEntries(configurableModules.map((moduleId) => {
-    let saved = isRecord(source[moduleId]) ? source[moduleId] : {};
-    const legacyAppraisal = isRecord(source["public-investment-appraisal"]) ? source["public-investment-appraisal"] : null;
-    if (migrateLegacyDefaults && moduleId === "public-investment-projects" && legacyAppraisal) {
-      const currentRoles = isRecord(saved.roles) ? saved.roles : {};
-      const legacyRoles = isRecord(legacyAppraisal.roles) ? legacyAppraisal.roles : {};
-      saved = {
-        enabled: saved.enabled !== false || legacyAppraisal.enabled !== false,
-        roles: Object.fromEntries(moduleAccessRoles.map((role) => [role, currentRoles[role] === true || legacyRoles[role] === true])),
-      };
-    }
+    const saved = isRecord(source[moduleId]) ? source[moduleId] : {};
     const savedRoles = isRecord(saved.roles) ? saved.roles : {};
     const roles = defaultModuleRoleSettings(moduleId);
     moduleAccessRoles.forEach((role) => {
@@ -324,28 +252,12 @@ function normalizeModuleSettings(value: unknown): JsonRecord {
 
 const systemSettingCustomizationKeys = ["layout", "kpiFormulas", "kpiParameters", "fieldOverrides", "popupSizes", "customFields"] as const;
 const systemSettingThemeKeys = ["preset", "customName", "primary", "primaryDark", "accent", "background"] as const;
-const legacyPublicInvestmentAppraisalModuleId = "public-investment-appraisal";
-const publicInvestmentProjectModuleId = "public-investment-projects";
 
 function systemSettingId(key: string): string {
   return `system-setting:${key.replace(/[^a-zA-Z0-9_.:-]/g, "-")}`;
 }
 
-function canonicalSystemSettingKey(value: unknown): string {
-  const key = String(value || "").trim();
-  const legacyPrefix = `module.${legacyPublicInvestmentAppraisalModuleId}.`;
-  return key.startsWith(legacyPrefix)
-    ? `module.${publicInvestmentProjectModuleId}.${key.slice(legacyPrefix.length)}`
-    : key;
-}
-
-function canonicalSystemSettingRecord(value: JsonRecord): JsonRecord {
-  const key = canonicalSystemSettingKey(value.key);
-  return { ...value, id: systemSettingId(key), key };
-}
-
 function systemSettingLabel(key: string): string {
-  key = canonicalSystemSettingKey(key);
   if (key === "luna.enabled") return "Hiển thị trợ lý Luna";
   const moduleMatch = key.match(/^module\.([^\.]+)\.(enabled|role)\.?(.*)$/);
   if (moduleMatch) {
@@ -355,7 +267,6 @@ function systemSettingLabel(key: string): string {
       archive: "Lưu trữ",
       people: "Nhân sự",
       tasks: "Công việc",
-      "public-investment-projects": "Dự án đầu tư công",
       calendar: "Lịch công việc",
       "department-evaluations": "KPI phòng",
       evaluations: "KPI cá nhân",
@@ -420,18 +331,12 @@ function systemSettingValueMap(state: JsonRecord): Map<string, unknown> {
 
 function systemSettingRecordsFromState(state: JsonRecord, existingValue: unknown = state.systemSettings): JsonRecord[] {
   const values = systemSettingValueMap(state);
-  const existing = new Map<string, JsonRecord>();
-  (Array.isArray(existingValue) ? existingValue : []).filter(isRecord).forEach((record) => {
-    const rawKey = String(record.key || "").trim();
-    const key = canonicalSystemSettingKey(rawKey);
-    if (!key) return;
-    const normalized = canonicalSystemSettingRecord(record);
-    const saved = existing.get(key);
-    // Prefer the current unified record over the retired appraisal key.
-    if (!saved || rawKey === key || String(saved.key || "") !== key) existing.set(key, normalized);
-  });
-  const keys = [...new Set([...systemSettingKeys(), ...values.keys()])];
-  return keys.filter((key) => values.has(key) || Object.prototype.hasOwnProperty.call(existing.get(key) || {}, "value")).map((key) => {
+  const existing = new Map((Array.isArray(existingValue) ? existingValue : [])
+    .filter(isRecord)
+    .map((record) => [String(record.key || "").trim(), record]));
+  const keys = [...new Set([...systemSettingKeys(), ...values.keys(), ...existing.keys()])]
+    .filter((key) => values.has(key) || existing.has(key));
+  return keys.map((key) => {
     const previous = existing.get(key);
     const value = values.has(key) ? values.get(key) : previous?.value;
     return {
@@ -449,13 +354,12 @@ function systemSettingRecordsFromState(state: JsonRecord, existingValue: unknown
 }
 
 function applySystemSettingRecordToState(state: JsonRecord, record: JsonRecord): void {
-  const key = canonicalSystemSettingKey(record.key);
+  const key = String(record.key || "").trim();
   if (!key || !Object.prototype.hasOwnProperty.call(record, "value")) return;
   const value = clone(record.value);
   const moduleMatch = key.match(/^module\.([^\.]+)\.(enabled|role)\.?(.*)$/);
   const moduleSettings = isRecord(state.moduleSettings) ? state.moduleSettings : {};
-  const matchedModule = moduleMatch ? moduleSettings[moduleMatch[1]] : null;
-  const moduleSetting = isRecord(matchedModule) ? matchedModule : null;
+  const moduleSetting = moduleMatch && isRecord(moduleSettings[moduleMatch[1]]) ? moduleSettings[moduleMatch[1]] : null;
   if (moduleMatch && moduleSetting) {
     if (moduleMatch[2] === "enabled") moduleSetting.enabled = value !== false;
     else if (isRecord(moduleSetting.roles)) moduleSetting.roles[moduleMatch[3]] = value === true;
@@ -463,21 +367,20 @@ function applySystemSettingRecordToState(state: JsonRecord, record: JsonRecord):
   }
   if (key === "luna.enabled") {
     if (!isRecord(state.systemCustomization)) state.systemCustomization = {};
-    (state.systemCustomization as JsonRecord).lunaEnabled = value !== false;
+    state.systemCustomization.lunaEnabled = value !== false;
     return;
   }
   const themeMatch = key.match(/^theme\.(.+)$/);
   if (themeMatch && systemSettingThemeKeys.includes(themeMatch[1] as (typeof systemSettingThemeKeys)[number])) {
     if (!isRecord(state.systemCustomization)) state.systemCustomization = {};
-    const customization = state.systemCustomization as JsonRecord;
-    if (!isRecord(customization.theme)) customization.theme = {};
-    (customization.theme as JsonRecord)[themeMatch[1]] = value;
+    if (!isRecord(state.systemCustomization.theme)) state.systemCustomization.theme = {};
+    state.systemCustomization.theme[themeMatch[1]] = value;
     return;
   }
   const customizationMatch = key.match(/^customization\.(.+)$/);
   if (customizationMatch && systemSettingCustomizationKeys.includes(customizationMatch[1] as (typeof systemSettingCustomizationKeys)[number])) {
     if (!isRecord(state.systemCustomization)) state.systemCustomization = {};
-    (state.systemCustomization as JsonRecord)[customizationMatch[1]] = value;
+    state.systemCustomization[customizationMatch[1]] = value;
   }
 }
 
@@ -490,7 +393,7 @@ function applySystemSettingsToState(state: JsonRecord, recordsValue: unknown = s
 }
 
 function ensureSystemSettings(state: JsonRecord): boolean {
-  const before = clone({ systemSettings: state.systemSettings, moduleSettings: state.moduleSettings, systemCustomization: state.systemCustomization });
+  const before = clone(state);
   const existing = Array.isArray(state.systemSettings) ? state.systemSettings : [];
   if (existing.some((record) => isRecord(record) && String(record.key || "").trim())) applySystemSettingsToState(state, existing);
   else {
@@ -504,9 +407,6 @@ function ensureSystemSettings(state: JsonRecord): boolean {
 }
 
 function clone<T>(value: T): T {
-  if (value === undefined) return value;
-  const dependencyClone = cloneTaskDependencyContext(value);
-  if (dependencyClone) return dependencyClone.value;
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
@@ -514,11 +414,7 @@ function recordId(value: unknown): string {
   return isRecord(value) ? String(value.id || "").trim() : "";
 }
 
-function records(state: JsonRecord, collection: CollectionName | "departments" | "roles"): JsonRecord[] {
-  if (collection === "tasks") {
-    const guarded = taskDependencyRecords(state);
-    if (guarded) return guarded;
-  }
+function records(state: JsonRecord, collection: CollectionName): JsonRecord[] {
   return Array.isArray(state[collection]) ? (state[collection] as JsonRecord[]).filter(isRecord) : [];
 }
 
@@ -545,7 +441,6 @@ function canonical(value: unknown): unknown {
 }
 
 function sameJson(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }
 
@@ -928,7 +823,7 @@ async function passwordHash(password: string, salt: Uint8Array): Promise<Uint8Ar
   const bits = await crypto.subtle.deriveBits({
     name: "PBKDF2",
     hash: "SHA-256",
-    salt: new Uint8Array(salt),
+    salt,
     iterations: passwordHashIterations,
   }, key, passwordHashBytes * 8);
   return new Uint8Array(bits);
@@ -966,7 +861,7 @@ async function migrateLegacyAccountPassword(current: StateSnapshot, account: Jso
     const nextAccount = accountForId(nextState, accountId);
     if (!nextAccount) throw new Error("Authentication required.");
     await setAccountPasswordCredential(nextAccount, password);
-    const { data, error } = await commitSharedState({
+    const { data, error } = await admin.rpc("kpi_update_shared_state", {
       expected_revision: source.revision,
       next_state: nextState,
     });
@@ -1034,9 +929,6 @@ function defaultState(): JsonRecord {
     people: [],
     tasks: [],
     gpmbWorkflows: [],
-    gpmbCases: [],
-    publicInvestmentAppraisals: [],
-    publicInvestmentProjects: [],
     calendarEvents: [],
     projectCatalog: [],
     bulletins: [],
@@ -1067,7 +959,7 @@ function validState(state: unknown): state is JsonRecord {
   // projectCatalog and supportRequests were added after the first production
   // snapshots. Keep older central data readable until their next update.
   return isRecord(state) && collections
-    .filter((key) => key !== "projectCatalog" && key !== "supportRequests" && key !== "calendarEvents" && key !== "notifications" && key !== "gpmbWorkflows" && key !== "gpmbCases" && key !== "publicInvestmentAppraisals" && key !== "publicInvestmentProjects" && key !== "systemSettings")
+    .filter((key) => key !== "projectCatalog" && key !== "supportRequests" && key !== "calendarEvents" && key !== "notifications" && key !== "gpmbWorkflows" && key !== "systemSettings")
     .every((key) => Array.isArray(state[key]));
 }
 
@@ -1086,9 +978,6 @@ async function prepareInitialState(incoming: JsonRecord, actor: JsonRecord): Pro
   if (!Array.isArray(next.calendarEvents)) next.calendarEvents = [];
   if (!Array.isArray(next.notifications)) next.notifications = [];
   if (!Array.isArray(next.gpmbWorkflows)) next.gpmbWorkflows = [];
-  if (!Array.isArray(next.gpmbCases)) next.gpmbCases = [];
-  if (!Array.isArray(next.publicInvestmentAppraisals)) next.publicInvestmentAppraisals = [];
-  if (!Array.isArray(next.publicInvestmentProjects)) next.publicInvestmentProjects = [];
   if (!Array.isArray(next.systemSettings)) next.systemSettings = [];
   ensureSystemSettings(next);
   if (!Array.isArray(next.deletedIds)) next.deletedIds = [];
@@ -1174,67 +1063,31 @@ function clearMandatoryPasswordChangeFlags(state: JsonRecord): number {
   return changed;
 }
 
-function initializeSnapshotCollections(state: JsonRecord): void {
-  for (const name of ["projectCatalog", "supportRequests", "calendarEvents", "notifications", "gpmbWorkflows", "gpmbCases",
-    "publicInvestmentAppraisals", "publicInvestmentProjects", "systemSettings"]) {
-    if (!Array.isArray(state[name])) state[name] = [];
-  }
-}
-
-function repairSnapshotMetadata(state: JsonRecord): number {
-  const changed = (ensureSystemSettings(state) ? 1 : 0) + repairPersonnelAccountLinks(state)
-    + repairTaskParticipantLinks(state) + clearMandatoryPasswordChangeFlags(state);
-  return purgeRetiredLegacyTasks(state) + changed;
-}
-
-async function commandSnapshot(taskId: string, before?: StateSnapshot, allowCold = false, allowAppend = false, creating = false): Promise<StateSnapshot | null> {
-  let result = creating ? await taskRecords.readCreateSnapshot(taskId)
-    : before?.partialTaskIds && !before.coldProjected ? await taskRecords.readRetrySnapshot(taskId, before) : null;
-  if (result?.error) throw result.error;
-  if (!result?.data) result = await taskRecords.readCommandSnapshot(taskId, !before?.partialTaskIds, allowCold, allowAppend);
-  if (result.error) throw result.error;
-  if (!result.data) return null;
-  const row = result.data as { revision: number; updated_at: string; state: JsonRecord; source_mode: string;
-    task_versions: Record<string, number>; full_task_ids: string[]; checkpoint_epoch?: number; metadata_epoch?: number; cold_projected?: boolean; append_projected?: boolean; array_base_hashes?: Record<string, string>; create_array_projection?: TaskCreateArrayProjection };
-  if (!validState(row.state)) throw new Error("Invalid task write state.");
-  initializeSnapshotCollections(row.state);
-  // Legacy repair may touch arbitrary rows; never commit a projected repair.
-  if (row.source_mode === "snapshot") {
-    // Task link repair is copy-on-write and retirement only replaces the array.
-    // Clone mutable shared roots, not every unchanged Task/history in this probe.
-    const { tasks, ...roots } = row.state;
-    if (repairSnapshotMetadata({ ...clone(roots), tasks })) return null;
-  }
-  const fullIds = new Set(row.full_task_ids);
-  return { revision: Number(row.revision), updatedAt: String(row.updated_at || ""), state: row.cold_projected ? guardTaskColdMetadata(row.state, taskId, creating) : row.state,
-    sourceMode: row.source_mode, taskVersions: row.task_versions,
-    ...(row.checkpoint_epoch === undefined ? {} : { checkpointEpoch: row.checkpoint_epoch }),
-    ...(row.metadata_epoch === undefined ? {} : { metadataEpoch: row.metadata_epoch }),
-    ...(row.cold_projected ? { coldProjected: true } : {}),
-    ...(row.append_projected ? { appendProjected: true } : {}),
-    ...(row.array_base_hashes ? { arrayBaseHashes: row.array_base_hashes } : {}),
-    ...(row.create_array_projection ? { createArrayProjection: row.create_array_projection } : {}),
-    partialTaskIds: new Set(records(row.state, "tasks").map(recordId).filter((id) => !fullIds.has(id))) };
-}
-
-async function snapshot(repair = true, wire = false): Promise<StateSnapshot> {
-  const result = await taskRecords.readSnapshot(wire);
-  const { error } = result;
-  const data = result.data as { revision: number; state: JsonRecord; updated_at: string; source_mode?: string; task_versions?: Record<string, number> } | null;
+async function snapshot(): Promise<StateSnapshot> {
+  const { data, error } = await admin
+    .from("kpi_shared_state")
+    .select("revision, state, updated_at")
+    .eq("id", stateId)
+    .maybeSingle();
   if (error) throw error;
   if (!data) return { revision: 0, updatedAt: "", state: defaultState() };
   const state = validState(data.state) ? data.state : defaultState();
-  initializeSnapshotCollections(state);
+  if (!Array.isArray(state.projectCatalog)) state.projectCatalog = [];
+  if (!Array.isArray(state.supportRequests)) state.supportRequests = [];
+  if (!Array.isArray(state.calendarEvents)) state.calendarEvents = [];
+  if (!Array.isArray(state.notifications)) state.notifications = [];
+  if (!Array.isArray(state.systemSettings)) state.systemSettings = [];
   const current = {
     revision: Number(data.revision) || 0,
     updatedAt: String(data.updated_at || ""),
     state,
-    sourceMode: data.source_mode || "snapshot",
-    taskVersions: data.task_versions || {},
   };
-  if (!repair || current.sourceMode === "record-primary") return current;
-  if (!repairSnapshotMetadata(current.state)) return current;
-  const { data: updated, error: updateError } = await commitSharedState({
+  const repairedRecords = (ensureSystemSettings(current.state) ? 1 : 0)
+    + repairPersonnelAccountLinks(current.state)
+    + repairTaskParticipantLinks(current.state)
+    + clearMandatoryPasswordChangeFlags(current.state);
+  if (!purgeRetiredAssignmentTasks(current.state) && !repairedRecords) return current;
+  const { data: updated, error: updateError } = await admin.rpc("kpi_update_shared_state", {
     expected_revision: current.revision,
     next_state: current.state,
   });
@@ -1261,7 +1114,7 @@ async function restoreBootstrapAdminPassword(
   const target = records(nextState, "accounts").find((item) => recordId(item) === recordId(account));
   if (!target) return current;
   await setAccountPasswordCredential(target, password);
-  const { data, error } = await commitSharedState({
+  const { data, error } = await admin.rpc("kpi_update_shared_state", {
     expected_revision: current.revision,
     next_state: nextState,
   });
@@ -1288,51 +1141,6 @@ async function snapshotMetadata(): Promise<StateMetadata> {
     revision: Number(data?.revision) || 0,
     updatedAt: String(data?.updated_at || ""),
   };
-}
-
-async function accountMonitoringSnapshot(): Promise<StateSnapshot> {
-  // Monitoring never needs tasks, attachments, or repair-on-read writes.
-  const { data, error } = await admin.from("kpi_shared_state")
-    .select("revision, updated_at, accounts:state->accounts, people:state->people, departments:state->departments")
-    .eq("id", stateId).maybeSingle();
-  if (error) throw error;
-  return {
-    revision: Number(data?.revision) || 0,
-    updatedAt: String(data?.updated_at || ""),
-    state: {
-      accounts: Array.isArray(data?.accounts) ? data.accounts : [],
-      people: Array.isArray(data?.people) ? data.people : [],
-      departments: Array.isArray(data?.departments) ? data.departments : [],
-    },
-  };
-}
-
-// Only a recent completed legacy read's revision is retained, never records or ACL decisions.
-// The bounded lifetime preserves periodic legacy read housekeeping in snapshot mode.
-let cleanSharedReadRevision = 0;
-let cleanSharedReadAt = 0;
-const cleanSharedReadLifetimeMs = 60_000;
-async function sharedSessionMetadata(): Promise<StateSnapshot> {
-  const { data,error } = await admin.from("kpi_shared_state")
-    .select("revision, updated_at, accounts:state->accounts").eq("id",stateId).maybeSingle();
-  if(error) throw error;
-  return {revision:Number(data?.revision)||0,updatedAt:String(data?.updated_at||""),
-    state:{accounts:Array.isArray(data?.accounts)?data.accounts:[]}};
-}
-
-let taskPollProtocolReady = false;
-async function taskPollContext(allowUninitialized = false): Promise<StateSnapshot | null> {
-  const result = await admin.rpc("kpi_task_poll_context");
-  if (result.error) {
-    if (!taskPollProtocolReady && ["42883", "PGRST202"].includes(String(result.error.code))) return null;
-    throw result.error;
-  }
-  const row = Array.isArray(result.data) && result.data.length === 1 ? result.data[0] : null;
-  if (!row || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < (allowUninitialized ? 0 : 1)
-    || !["snapshot", "record-primary"].includes(String(row.source_mode)) || !isRecord(row.context)
-    || !Array.isArray(row.context.accounts)) throw new Error("Invalid task poll metadata.");
-  taskPollProtocolReady = true;
-  return { revision: Number(row.revision), updatedAt: String(row.updated_at || ""), state: row.context, sourceMode: row.source_mode };
 }
 
 async function sha256(value: string): Promise<string> {
@@ -1393,16 +1201,21 @@ function safeDownloadMimeType(type: string): string {
   return safeUploadMimeType(type);
 }
 
-const vietnamDateFormatter = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
-});
-
 function currentPeriod(): string {
-  return vietnamMonthKey();
+  const date = new Date();
+  const values = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit" }).formatToParts(date);
+  const year = values.find((item) => item.type === "year")?.value || String(date.getUTCFullYear());
+  const month = values.find((item) => item.type === "month")?.value || String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
 }
 
 function vietnamDateParts(date = new Date()): { year: string; month: string; day: string } {
-  const values = vietnamDateFormatter.formatToParts(date);
+  const values = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
   return {
     year: values.find((item) => item.type === "year")?.value || String(date.getUTCFullYear()),
     month: values.find((item) => item.type === "month")?.value || String(date.getUTCMonth() + 1).padStart(2, "0"),
@@ -1461,15 +1274,15 @@ function vietnamWeekStartIso(date = new Date()): string {
 }
 
 function accountForId(state: JsonRecord, id: string): JsonRecord | undefined {
-  return identityRecord(state.accounts, id);
+  return records(state, "accounts").find((account) => String(account.id || "") === id);
 }
 
 function personForId(state: JsonRecord, id: string): JsonRecord | undefined {
-  return identityRecord(state.people, id);
+  return records(state, "people").find((person) => String(person.id || "") === id);
 }
 
 function personIsActive(person: JsonRecord | undefined): boolean {
-  return !!person && !["left", "suspended"].includes(String(person.employmentStatus || "active"));
+  return Boolean(person) && !["left", "suspended"].includes(String(person.employmentStatus || "active"));
 }
 
 function accountRole(account: JsonRecord): string {
@@ -1509,12 +1322,8 @@ function isPersonnelAccount(account: JsonRecord): boolean {
 
 function linkedPersonForAccount(state: JsonRecord, account: JsonRecord | undefined): JsonRecord | undefined {
   if (!account) return undefined;
-  const direct = personForId(state, String(account.personId || account.person_id || "").trim());
+  const direct = personForId(state, String(account.personId || "").trim());
   if (direct) return direct;
-  if (!account.personId && !account.person_id) {
-    const sameId = personForId(state, recordId(account));
-    if (sameId) return sameId;
-  }
   if (!isPersonnelAccount(account)) return undefined;
 
   const accountKeys = new Set(
@@ -1697,22 +1506,10 @@ function taskParticipantPerson(state: JsonRecord, value: unknown): JsonRecord | 
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-type TaskParticipantLookup = (value: unknown) => JsonRecord | undefined;
-
-function taskParticipantViewLookup(state: JsonRecord): TaskParticipantLookup {
-  const people = new Map<string, JsonRecord | undefined>();
-  return (value) => {
-    const key = String(value || "").trim();
-    if (!people.has(key)) people.set(key, taskParticipantPerson(state, key));
-    return people.get(key);
-  };
-}
-
-function taskParticipant(state: JsonRecord, task: JsonRecord, personId: string, lookup?: TaskParticipantLookup): boolean {
-  const resolve = lookup || ((value: unknown) => taskParticipantPerson(state, value));
-  const expectedPersonId = String(resolve(personId)?.id || personId || "").trim();
+function taskParticipant(state: JsonRecord, task: JsonRecord, personId: string): boolean {
+  const expectedPersonId = String(taskParticipantPerson(state, personId)?.id || personId || "").trim();
   if (!expectedPersonId) return false;
-  return taskParticipantValues(task).some((value) => String(resolve(value)?.id || value) === expectedPersonId);
+  return taskParticipantValues(task).some((value) => String(taskParticipantPerson(state, value)?.id || value) === expectedPersonId);
 }
 
 function taskParticipantForAccount(state: JsonRecord, task: JsonRecord, account: JsonRecord): boolean {
@@ -1736,7 +1533,7 @@ function repairTaskParticipantLinks(state: JsonRecord): number {
   const tasks = records(state, "tasks");
   let changed = 0;
   const repairedTasks = tasks.map((task) => {
-    const next = { ...task };
+    const next = clone(task);
     let taskChanged = false;
     const ownerId = remapTaskParticipantId(state, task.ownerId);
     if (ownerId && ownerId !== String(task.ownerId || "")) {
@@ -1766,17 +1563,27 @@ function repairTaskParticipantLinks(state: JsonRecord): number {
       taskChanged = true;
     }
     if (taskChanged) changed += 1;
-    return taskChanged ? next : task;
+    return next;
   });
   if (changed) state.tasks = repairedTasks;
   return changed;
 }
 
+function taskAssigner(task: JsonRecord, account: JsonRecord): boolean {
+  const accountId = String(account.id || "");
+  return Boolean(accountId && (String(task.assignedById || "") === accountId || String(task.createdById || "") === accountId));
+}
+
+function assignedTask(task: JsonRecord): boolean {
+  const kind = String(task.kind || task.taskKind || "");
+  return kind === "assigned" || kind === "Giao viec" || Boolean(task.assignedById || task.assignedAt || task.responseStatus || task.responseAt);
+}
+
 function canCreateTask(state: JsonRecord, account: JsonRecord, next: JsonRecord): boolean {
-  if (retiredLegacyTask(next)) return false;
   if (isAdmin(account) || isDirector(account)) return true;
   const ownerId = String(next.ownerId || "");
   if (!ownerId) return false;
+  if (assignedTask(next)) return hasDepartmentManagement(account) && personIsInManagedDepartment(state, account, ownerId);
   if (hasDepartmentManagement(account)) return personIsInManagedDepartment(state, account, ownerId);
   return ownerId === accountPersonId(state, account);
 }
@@ -2002,13 +1809,6 @@ function normalizeTaskCompletionLifecycle(next: JsonRecord): JsonRecord {
 }
 
 function taskProgressLifecycleIsSafe(next: JsonRecord): boolean {
-  const allowedStatuses = new Set([
-    "Chuẩn bị thực hiện", "Chuan bi thuc hien",
-    "Chưa bắt đầu", "Chua bat dau",
-    "Đang thực hiện", "Dang thuc hien",
-    "Hoàn thành", "Hoan thanh",
-  ]);
-  if (!allowedStatuses.has(String(next.status || "").trim())) return false;
   const completionFields = [
     "completionReviewedAt",
     "completionReviewedById",
@@ -2049,7 +1849,7 @@ const taskDeadlineExtensionReviewFields = [
 
 function taskDeadlineExtensionRequestChanged(previous: JsonRecord, next: JsonRecord): boolean {
   return (previous.followUpDate || "") !== (next.followUpDate || "")
-    || taskDeadlineExtensionRequestFields.some((field) => String(previous[field] ?? "") !== String(next[field] ?? ""));
+    || taskDeadlineExtensionRequestFields.some((field) => !sameJson(previous[field], next[field]));
 }
 
 function validTaskIsoDate(value: unknown): boolean {
@@ -2064,7 +1864,7 @@ function normalizeTaskDeadlineExtensionRequest(
   previous: JsonRecord,
   candidate: JsonRecord,
 ): JsonRecord | null {
-  const requestFieldsChanged = taskDeadlineExtensionRequestFields.some((field) => String(previous[field] ?? "") !== String(candidate[field] ?? ""));
+  const requestFieldsChanged = taskDeadlineExtensionRequestFields.some((field) => !sameJson(previous[field], candidate[field]));
   const followUpChanged = String(previous.followUpDate || "") !== String(candidate.followUpDate || "");
   const followUpExceedsDue = String(candidate.followUpDate || "") > String(previous.due || "");
   if (!requestFieldsChanged && !followUpChanged) return clone(candidate);
@@ -2083,19 +1883,12 @@ function normalizeTaskDeadlineExtensionRequest(
     || requestedDue <= String(previous.due || "")
     || String(candidate.due || "") !== String(previous.due || "")
     || reason.length < 10
-    || !appendOnly(previous.progressReports || [], candidate.progressReports || [])
-    || !taskProgressLifecycleIsSafe(candidate)
+    || !taskProgressOnlyChange(previous, candidate, true)
   ) return null;
 
-  const normalized = isAdmin(actor) ? clone(candidate) : clone(previous);
-  if (!isAdmin(actor)) {
-    taskProgressFields(true).forEach((field) => {
-      if (Object.prototype.hasOwnProperty.call(candidate, field)) normalized[field] = clone(candidate[field]);
-    });
-  }
   const requester = String(actor.displayName || actor.username || "Tài khoản").trim();
   return {
-    ...normalized,
+    ...candidate,
     blockerNote: reason.slice(0, 1200),
     deadlineExtensionStatus: "pending",
     deadlineExtensionRequestedDue: requestedDue,
@@ -2239,9 +2032,6 @@ function rebaseTaskProgressChange(live: JsonRecord, base: JsonRecord, next: Json
   if (deadlineFields.some((field) => !sameJson(live[field], base[field]))) return null;
   const changedFields = taskProgressFields(true).filter((field) => !sameJson(base[field], next[field]));
   if (!changedFields.length) return null;
-  const auditFields = ["updatedAt", "updatedBy", "updatedById", "progressReports"];
-  if (changedFields.some((field) => !auditFields.includes(field)
-    && !sameJson(live[field], base[field]) && !sameJson(live[field], next[field]))) return null;
   const rebased = clone(live);
   changedFields.forEach((field) => {
     rebased[field] = field === "progressReports"
@@ -2371,78 +2161,11 @@ function canUpdateTask(state: JsonRecord, account: JsonRecord, previous: JsonRec
   if (!taskProgressIsLocked(previous) && canManageDepartmentProgress && taskProgressOnlyChange(previous, next, true)) return true;
   if (canReviewTaskCompletion(state, account, previous) && (taskCompletionReviewChange(previous, next) || taskCompletionRecoveryChange(previous, next))) return true;
   if (canAssessTaskQuality(state, account, previous) && taskQualityOnlyChange(previous, next)) return true;
-  return false;
-}
-
-function taskProgressReportHasId(task: JsonRecord, reportId: string): boolean {
-  return Boolean(reportId) && (Array.isArray(task.progressReports) ? task.progressReports : [])
-    .some((report) => recordId(report) === reportId);
-}
-
-function classifyTaskCommand(previous: JsonRecord, next: JsonRecord): TaskCommandName {
-  if (taskDeadlineExtensionReviewIntent(previous, next)) return "review-extension";
-  if (String(next.deadlineExtensionStatus || "") === "pending" && taskDeadlineExtensionRequestChanged(previous, next)) {
-    return "request-extension";
+  if (assignedTask(previous) && taskAssigner(previous, account) && (isDirector(account) || hasDepartmentManagement(account))) {
+    if (isDirector(account)) return true;
+    return personIsInManagedDepartment(state, account, next.ownerId);
   }
-  if (
-    taskCompletionReviewChange(previous, next)
-    || taskCompletionRecoveryChange(previous, next)
-    || taskQualityOnlyChange(previous, next)
-  ) return "review-completion";
-  if (
-    completedTaskStatus(next.status)
-    && (!completedTaskStatus(previous.status) || String(previous.completionReviewStatus || "") === "failed")
-  ) return "submit-completion";
-  if (taskProgressChangeIntent(previous, next, true)) return "update-progress";
-  return "save-task";
-}
-
-function validTaskCommandPayload(value: unknown): value is {
-  taskId: string;
-  command: TaskCommandName;
-  commandId: string;
-  baseTask: JsonRecord;
-  task: JsonRecord;
-  baseRevision?: number;
-  responseMode?: string;
-  expectedTaskVersion?: number;
-} {
-  if (!isRecord(value) || !isRecord(value.baseTask) || !isRecord(value.task)) return false;
-  const taskId = String(value.taskId || "").trim();
-  const commandId = String(value.commandId || "").trim();
-  const command = String(value.command || "") as TaskCommandName;
-  return Boolean(
-    taskId
-    && commandId
-    && commandId.length <= 160
-    && taskCommandNames.has(command)
-    && recordId(value.baseTask) === taskId
-    && recordId(value.task) === taskId
-    && !taskProgressReportHasId(value.baseTask, commandId)
-    && !retiredLegacyTask(value.task)
-    && taskProgressReportHasId(value.task, commandId)
-    && (value.expectedTaskVersion === undefined || (Number.isSafeInteger(value.expectedTaskVersion) && Number(value.expectedTaskVersion) > 0))
-  );
-}
-
-function taskCommandResponseState(body: { responseMode?: string; baseRevision?: number }, before: StateSnapshot,
-  after: StateSnapshot, account: JsonRecord): JsonRecord | null {
-  const state = visibleState(after.state, account);
-  if (body.responseMode !== "changes-v1" || body.baseRevision !== before.revision
-    || ![before.revision, before.revision + 1].includes(after.revision)) return after.partialTaskIds ? null : { state };
-  const beforeAccount = accountForId(before.state, recordId(account));
-  if (!beforeAccount) return after.partialTaskIds ? null : { state };
-  const changes = taskCommandChanges(visibleState(before.state, beforeAccount), state,
-    before.revision, after.revision, collections, [...scalarFields, "activePeriod", "calendarDirectory"]);
-  if (after.partialTaskIds && (!changes || changes.collections.tasks?.upserts.some((task) => after.partialTaskIds!.has(recordId(task))))) return null;
-  return changes ? { changes } : { state };
-}
-
-function taskCommandErrorStatus(reason: string): number {
-  const normalized = reason.toLowerCase();
-  if (normalized.includes("changed by another") || normalized.includes("stopped")) return 409;
-  if (normalized.includes("permission") || normalized.includes("outside account scope") || normalized.includes("not available")) return 403;
-  return 422;
+  return false;
 }
 
 function kpiPeriodIsLocked(state: JsonRecord, period: unknown): boolean {
@@ -2485,15 +2208,15 @@ function accountChangeAllowed(actor: JsonRecord, previous: JsonRecord | undefine
   return unchangedAccountFields && updatedByCurrentAccount;
 }
 
-function retiredLegacyTask(task: JsonRecord): boolean {
+function retiredAssignmentTask(task: JsonRecord): boolean {
   const kind = String(task.kind || task.taskKind || "").trim().toLowerCase();
   return kind === "assigned" || (!kind && Boolean(task.assignedById || task.assignedAt || task.responseStatus || task.responseAt));
 }
 
-function purgeRetiredLegacyTasks(state: JsonRecord): number {
+function purgeRetiredAssignmentTasks(state: JsonRecord): number {
   const tasks = records(state, "tasks");
-  const removedTaskIds = new Set(tasks.filter(retiredLegacyTask).map(recordId).filter(Boolean));
-  const keptTasks = tasks.filter((task) => !retiredLegacyTask(task));
+  const removedTaskIds = new Set(tasks.filter(retiredAssignmentTask).map(recordId).filter(Boolean));
+  const keptTasks = tasks.filter((task) => !retiredAssignmentTask(task));
   const removed = tasks.length - keptTasks.length;
   if (removed) {
     state.tasks = keptTasks;
@@ -2549,32 +2272,17 @@ function notificationDateIsValid(value: unknown): boolean {
   return !String(value || "") || Number.isFinite(new Date(String(value)).getTime());
 }
 
-function taskNotificationParticipantLookup(state: JsonRecord): (participant: string) => string[] {
-  const accountsByPerson = new Map<string, string[]>();
-  records(state, "accounts").forEach((account) => {
-    if (Boolean(account.disabled)) return;
-    const personId = accountPersonId(state, account);
-    const ids = accountsByPerson.get(personId) || [];
-    ids.push(recordId(account));
-    accountsByPerson.set(personId, ids);
-  });
-  const participants = new Map<string, string[]>();
-  return (participant) => {
-    if (participants.has(participant)) return participants.get(participant)!;
-    const ids = new Set<string>();
-    const directAccount = accountForTaskParticipant(state, participant);
-    if (directAccount && !Boolean(directAccount.disabled)) ids.add(recordId(directAccount));
-    const person = taskParticipantPerson(state, participant);
-    if (person) (accountsByPerson.get(recordId(person)) || []).forEach((id) => ids.add(id));
-    const result = [...ids].filter(Boolean);
-    participants.set(participant, result);
-    return result;
-  };
-}
-
-function taskNotificationRecipientAccountIds(state: JsonRecord, task: JsonRecord, participantLookup = taskNotificationParticipantLookup(state)): string[] {
+function taskNotificationRecipientAccountIds(state: JsonRecord, task: JsonRecord): string[] {
   const recipientIds = new Set<string>();
-  taskParticipantValues(task).forEach((participant) => participantLookup(participant).forEach((id) => recipientIds.add(id)));
+  taskParticipantValues(task).forEach((participant) => {
+    const directAccount = accountForTaskParticipant(state, participant);
+    if (directAccount && !Boolean(directAccount.disabled)) recipientIds.add(recordId(directAccount));
+    const person = taskParticipantPerson(state, participant);
+    if (!person) return;
+    records(state, "accounts")
+      .filter((account) => !Boolean(account.disabled) && String(account.personId || "") === recordId(person))
+      .forEach((account) => recipientIds.add(recordId(account)));
+  });
   [task.assignedById, task.createdById].forEach((accountId) => {
     const account = accountForId(state, String(accountId || ""));
     if (account && !Boolean(account.disabled)) recipientIds.add(recordId(account));
@@ -2582,27 +2290,13 @@ function taskNotificationRecipientAccountIds(state: JsonRecord, task: JsonRecord
   return [...recipientIds].filter(Boolean);
 }
 
-type TaskDeadlineNoticeContext = { today: string; acknowledgements: Map<string, JsonRecord>; participantLookup: (participant: string) => string[] };
-
-function taskDeadlineNoticeContext(state: JsonRecord, account: JsonRecord): TaskDeadlineNoticeContext {
-  const acknowledgements = new Map<string, JsonRecord>();
-  const accountId = recordId(account);
-  records(state, "notifications").forEach((notification) => {
-    if (String(notification.notificationType || "") !== "acknowledgement"
-      || String(notification.recipientAccountId || "") !== accountId) return;
-    const sourceId = String(notification.sourceNotificationId || "");
-    if (!acknowledgements.has(sourceId)) acknowledgements.set(sourceId, notification);
-  });
-  return { today: vietnamDateKey(), acknowledgements, participantLookup: taskNotificationParticipantLookup(state) };
-}
-
-function taskDeadlineNotificationForAccount(state: JsonRecord, account: JsonRecord, task: JsonRecord, context?: TaskDeadlineNoticeContext): JsonRecord | null {
+function taskDeadlineNotificationForAccount(state: JsonRecord, account: JsonRecord, task: JsonRecord): JsonRecord | null {
   const due = String(task.due || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || completedTaskStatus(task.status) || ["Đã kết thúc", "Da ket thuc"].includes(String(task.status || "")) || String(task.completionReviewStatus || "") === "pending") return null;
-  const today = context?.today || vietnamDateKey();
+  if (!taskNotificationRecipientAccountIds(state, task).includes(recordId(account))) return null;
+  const today = vietnamDateKey();
   if (due > today) return null;
-  if (!taskNotificationRecipientAccountIds(state, task, context?.participantLookup).includes(recordId(account))) return null;
-  const acknowledgement = context ? context.acknowledgements.get(`task-deadline:${recordId(task)}:${due}`) : records(state, "notifications").find((notification) => (
+  const acknowledgement = records(state, "notifications").find((notification) => (
     String(notification.notificationType || "") === "acknowledgement"
     && String(notification.recipientAccountId || "") === recordId(account)
     && String(notification.sourceNotificationId || "") === `task-deadline:${recordId(task)}:${due}`
@@ -2638,9 +2332,8 @@ function notificationFeedForAccount(state: JsonRecord, account: JsonRecord): Jso
     .filter((notification) => String(notification.notificationType || "") === "acknowledgement")
     .filter((notification) => String(notification.recipientAccountId || "") === accountId);
   const storedIds = new Set(stored.map(recordId));
-  const context = taskDeadlineNoticeContext(state, account);
   const deadlines = records(state, "tasks")
-    .map((task) => taskDeadlineNotificationForAccount(state, account, task, context))
+    .map((task) => taskDeadlineNotificationForAccount(state, account, task))
     .filter((notification): notification is JsonRecord => notification !== null)
     .filter((notification) => !storedIds.has(recordId(notification)));
   return [...stored, ...acknowledgements, ...deadlines]
@@ -2648,20 +2341,7 @@ function notificationFeedForAccount(state: JsonRecord, account: JsonRecord): Jso
 }
 
 function notificationSourceIsKnownForAccount(state: JsonRecord, account: JsonRecord, sourceId: string): boolean {
-  // A reminder may be acknowledged after its Task has just been completed.
-  // Verify ownership and the original deadline, not whether it is still displayed.
-  const today = vietnamDateKey();
-  const participants = taskNotificationParticipantLookup(state);
-  return records(state, "tasks").some((task) => {
-    const due = String(task.due || "");
-    return /^\d{4}-\d{2}-\d{2}$/.test(due) && due <= today
-      && sourceId === `task-deadline:${recordId(task)}:${due}`
-      && taskNotificationRecipientAccountIds(state, task, participants).includes(recordId(account));
-  });
-}
-
-function notificationAcknowledgementId(accountId: string, sourceId: string): string {
-  return `notification-ack:${encodeURIComponent(accountId)}:${encodeURIComponent(sourceId)}`;
+  return records(state, "tasks").some((task) => recordId(taskDeadlineNotificationForAccount(state, account, task)) === sourceId);
 }
 
 function notificationAcknowledgementIsValid(state: JsonRecord, actor: JsonRecord, previous: JsonRecord | undefined, next: JsonRecord): boolean {
@@ -2681,7 +2361,7 @@ function notificationAcknowledgementIsValid(state: JsonRecord, actor: JsonRecord
   if (!Object.keys(next).every((field) => notificationAcknowledgementFields.includes(field))) return false;
   const sourceId = String(next.sourceNotificationId || "").trim();
   return Boolean(sourceId)
-    && [notificationAcknowledgementId(actorId, sourceId), `notification-ack:${sourceId}`].includes(String(next.id || ""))
+    && String(next.id || "") === `notification-ack:${sourceId}`
     && notificationSourceIsKnownForAccount(state, actor, sourceId);
 }
 
@@ -2703,7 +2383,12 @@ function appendSystemNotification(state: JsonRecord, recipientAccountId: string,
     dismissedAt: "",
     updatedAt: timestamp,
   };
-  appendTaskCommandNotification(state, record);
+  const existing = records(state, "notifications");
+  // Retain acknowledgements for derived deadline notices, while bounding the
+  // server-generated event stream so snapshots remain responsive.
+  const events = existing.filter((item) => String(item.notificationType || "") === "event");
+  const acknowledgements = existing.filter((item) => String(item.notificationType || "") === "acknowledgement");
+  state.notifications = [...acknowledgements, ...[...events, record].slice(-3000)];
   return record.id;
 }
 
@@ -2813,7 +2498,7 @@ async function createLunaAnnouncementWithRetry(
     });
     nextState.activityLog = activityLog.slice(-5000);
 
-    const { data, error } = await commitSharedState({
+    const { data, error } = await admin.rpc("kpi_update_shared_state", {
       expected_revision: current.revision,
       next_state: nextState,
     });
@@ -3081,56 +2766,6 @@ function gpmbWorkflowTaskChangeAllowed(state: JsonRecord, actor: JsonRecord, pre
     || (canAssessTaskQuality(state, actor, previous) && taskQualityOnlyChange(previous, next));
 }
 
-function gpmbWorkflowTaskProgressMutationIntent(base: JsonRecord, candidate: JsonRecord): boolean {
-  if (
-    taskDeadlineExtensionReviewIntent(base, candidate)
-    || taskDeadlineExtensionRequestChanged(base, candidate)
-    || taskCompletionReviewChange(base, candidate)
-    || taskCompletionRecoveryChange(base, candidate)
-    || taskQualityOnlyChange(base, candidate)
-  ) return false;
-  return appendOnly(base.progressReports || [], candidate.progressReports || [])
-    && taskProgressFields(true).some((field) => !sameJson(base[field], candidate[field]));
-}
-
-function normalizeGpmbWorkflowTaskProgressMutation(
-  state: JsonRecord,
-  actor: JsonRecord,
-  previous: JsonRecord,
-  base: JsonRecord,
-  candidate: JsonRecord,
-): { baseValue: JsonRecord; candidate: JsonRecord } | null {
-  if (
-    !gpmbWorkflowManagedTask(previous)
-    || !gpmbWorkflowManagedTask(base)
-    || !gpmbWorkflowManagedTask(candidate)
-    || String(previous.gpmbWorkflowId || "") !== String(base.gpmbWorkflowId || "")
-    || String(previous.gpmbWorkflowId || "") !== String(candidate.gpmbWorkflowId || "")
-    || String(previous.gpmbStepId || "") !== String(base.gpmbStepId || "")
-    || String(previous.gpmbStepId || "") !== String(candidate.gpmbStepId || "")
-    || !canUpdateTaskProgress(state, actor, previous)
-    || taskProgressIsLocked(previous)
-  ) return null;
-
-  const changedFields = taskProgressFields(true).filter((field) => !sameJson(base[field], candidate[field]));
-  if (!changedFields.length || !appendOnly(base.progressReports || [], candidate.progressReports || [])) return null;
-
-  // Workflow metadata belongs to the server. Rebase only the fields a progress
-  // reporter is allowed to submit so harmless client-side normalization cannot
-  // make a valid status update look like a task-detail edit.
-  const canonicalBase = clone(previous);
-  taskProgressFields(true).forEach((field) => {
-    if (Object.prototype.hasOwnProperty.call(base, field)) canonicalBase[field] = clone(base[field]);
-    else delete canonicalBase[field];
-  });
-  const canonicalCandidate = clone(canonicalBase);
-  changedFields.forEach((field) => {
-    if (Object.prototype.hasOwnProperty.call(candidate, field)) canonicalCandidate[field] = clone(candidate[field]);
-    else delete canonicalCandidate[field];
-  });
-  return { baseValue: canonicalBase, candidate: normalizeTaskProgressLifecycle(canonicalCandidate) };
-}
-
 function normalizeGpmbWorkflow(state: JsonRecord, actor: JsonRecord, previous: JsonRecord | undefined, candidate: JsonRecord): JsonRecord | null {
   const workflowId = recordId(candidate);
   const canAdjustCore = !previous || isAdmin(actor) || isDirector(actor);
@@ -3150,7 +2785,7 @@ function normalizeGpmbWorkflow(state: JsonRecord, actor: JsonRecord, previous: J
     || (Array.isArray(candidate.steps) && candidate.steps.some((step) => isRecord(step) && String(step.id || "").startsWith("p1-")))
     ? 2
     : 1;
-  const templateSteps: readonly AnyGpmbWorkflowTemplateStep[] = workflowVersion >= 2 ? gpmbWorkflowTemplate : gpmbLegacyWorkflowTemplate;
+  const templateSteps = workflowVersion >= 2 ? gpmbWorkflowTemplate : gpmbLegacyWorkflowTemplate;
   const candidateSteps = new Map((Array.isArray(candidate.steps) ? candidate.steps : []).filter(isRecord).map((step) => [String(step.id || ""), step]));
   const priorSteps = new Map((Array.isArray(previous?.steps) ? previous?.steps : []).filter(isRecord).map((step) => [String(step.id || ""), step]));
   if (candidateSteps.size && templateSteps.some((step) => !candidateSteps.has(step.id))) return null;
@@ -3162,13 +2797,13 @@ function normalizeGpmbWorkflow(state: JsonRecord, actor: JsonRecord, previous: J
   let cursor = startDate;
   let activeAssigned = false;
   let invalidParticipant = false;
-  const steps = templateSteps.map((template): JsonRecord => {
-    const requested = candidateSteps.get(String(template.id)) || {};
-    const prior = priorSteps.get(String(template.id));
+  const steps = templateSteps.map((template) => {
+    const requested = candidateSteps.get(template.id) || {};
+    const prior = priorSteps.get(template.id);
     const enabled = gpmbStepEnabled(template, conditions);
     const days = gpmbStepDuration(template, conditions, canAdjustStepDurations ? requested.days : prior?.days);
     if (prior?.taskId) {
-      const preserved: JsonRecord = { ...clone(prior), category: template.category };
+      const preserved = { ...clone(prior), category: template.category };
       const preservedDue = gpmbIsoDate(preserved.due);
       if (preservedDue) cursor = gpmbAddDays(preservedDue, 1);
       if (String(preserved.status || "") === "active") activeAssigned = true;
@@ -3207,555 +2842,6 @@ function normalizeGpmbWorkflow(state: JsonRecord, actor: JsonRecord, previous: J
     createdById: previous?.createdById || candidate.createdById || "",
     updatedAt: new Date().toISOString(),
   };
-}
-
-const gpmbCaseStatuses = new Set(["new", "processing", "blocked", "completed"]);
-const gpmbCaseSubjectTypes = new Set(["household", "organization", "land_parcel"]);
-const gpmbCaseNoteHistoryLimit = 200;
-
-function gpmbCaseText(value: unknown, maxLength: number, multiline = false): string {
-  const source = String(value || "").trim();
-  const normalized = multiline
-    ? source.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n")
-    : source.replace(/\s+/g, " ");
-  return normalized.slice(0, maxLength);
-}
-
-function gpmbCaseArea(value: unknown): number | "" | null {
-  const source = String(value ?? "").trim().replace(",", ".");
-  if (!source) return "";
-  const area = Number(source);
-  if (!Number.isFinite(area) || area < 0 || area > 1_000_000_000) return null;
-  return Math.round(area * 100) / 100;
-}
-
-function gpmbCaseNoteHistory(value: unknown, fallback?: JsonRecord): JsonRecord[] {
-  const rows = (Array.isArray(value) ? value : [])
-    .filter(isRecord)
-    .map((item, index) => ({
-      id: String(item.id || `gpmb-case-note-${index}`),
-      note: gpmbCaseText(item.note, 4000, true),
-      createdAt: String(item.createdAt || ""),
-      createdBy: gpmbCaseText(item.createdBy, 160),
-      createdById: String(item.createdById || ""),
-    }))
-    .filter((item) => item.createdAt || item.note || item.createdBy);
-  if (!rows.length && fallback && gpmbCaseText(fallback.note, 4000, true)) {
-    rows.push({
-      id: `gpmb-case-note-legacy-${recordId(fallback) || "record"}`,
-      note: gpmbCaseText(fallback.note, 4000, true),
-      createdAt: String(fallback.updatedAt || fallback.createdAt || ""),
-      createdBy: gpmbCaseText(fallback.updatedBy || fallback.createdBy || "Không rõ tài khoản", 160),
-      createdById: String(fallback.updatedById || fallback.createdById || ""),
-    });
-  }
-  return rows
-    .sort((left, right) => String(left.createdAt || "").localeCompare(String(right.createdAt || "")))
-    .slice(-gpmbCaseNoteHistoryLimit);
-}
-
-function gpmbCaseEnabledSteps(workflow: JsonRecord): JsonRecord[] {
-  return (Array.isArray(workflow.steps) ? workflow.steps : [])
-    .filter(isRecord)
-    .filter((step) => String(step.id || "") && String(step.status || "") !== "skipped");
-}
-
-function normalizeGpmbCase(state: JsonRecord, actor: JsonRecord, previous: JsonRecord | undefined, candidate: JsonRecord): JsonRecord | null {
-  const id = recordId(candidate);
-  const canMoveWorkflow = !previous || isAdmin(actor) || isDirector(actor);
-  const workflowId = String(canMoveWorkflow ? candidate.workflowId : previous?.workflowId || "").trim();
-  const workflow = records(state, "gpmbWorkflows").find((item) => recordId(item) === workflowId);
-  const caseCode = gpmbCaseText(candidate.caseCode, 80).toUpperCase();
-  const subjectName = gpmbCaseText(candidate.subjectName, 180);
-  const areaM2 = gpmbCaseArea(candidate.areaM2);
-  if (!id || !workflow || !caseCode || !subjectName || areaM2 === null) return null;
-  const duplicate = records(state, "gpmbCases").some((item) => recordId(item) !== id
-    && String(item.workflowId || "") === workflowId
-    && gpmbCaseText(item.caseCode, 80).toLocaleLowerCase("vi") === caseCode.toLocaleLowerCase("vi"));
-  if (duplicate) return null;
-  const availableSteps = gpmbCaseEnabledSteps(workflow);
-  const requestedStepId = String(candidate.currentStepId || "").trim();
-  const fallbackStepId = String(workflow.currentStepId || availableSteps[0]?.id || "");
-  const currentStepId = availableSteps.some((step) => String(step.id || "") === requestedStepId)
-    ? requestedStepId
-    : (!requestedStepId ? fallbackStepId : "");
-  if (!currentStepId) return null;
-  const timestamp = new Date().toISOString();
-  const status = String(candidate.status || "");
-  const note = gpmbCaseText(candidate.note, 4000, true);
-  const previousNote = gpmbCaseText(previous?.note, 4000, true);
-  const noteHistory = gpmbCaseNoteHistory(previous?.noteHistory, previous);
-  if (previous && note !== previousNote) {
-    noteHistory.push({
-      id: `gpmb-case-note-${crypto.randomUUID()}`,
-      note,
-      createdAt: timestamp,
-      createdBy: String(actor.displayName || actor.username || "Không rõ tài khoản"),
-      createdById: String(actor.id || ""),
-    });
-  } else if (!previous && note && !noteHistory.length) {
-    noteHistory.push({
-      id: `gpmb-case-note-${crypto.randomUUID()}`,
-      note,
-      createdAt: timestamp,
-      createdBy: String(actor.displayName || actor.username || "Không rõ tài khoản"),
-      createdById: String(actor.id || ""),
-    });
-  }
-  return {
-    ...clone(candidate),
-    id,
-    workflowId,
-    projectId: String(workflow.projectId || ""),
-    projectName: String(workflow.projectName || ""),
-    caseCode,
-    subjectType: gpmbCaseSubjectTypes.has(String(candidate.subjectType || "")) ? String(candidate.subjectType) : "household",
-    subjectName,
-    representative: gpmbCaseText(candidate.representative, 120),
-    phone: gpmbCaseText(candidate.phone, 30),
-    mapSheet: gpmbCaseText(candidate.mapSheet, 80),
-    parcelNumber: gpmbCaseText(candidate.parcelNumber, 120),
-    areaM2,
-    address: gpmbCaseText(candidate.address, 260),
-    currentStepId,
-    status: gpmbCaseStatuses.has(status) ? status : "new",
-    note,
-    noteHistory: noteHistory.slice(-gpmbCaseNoteHistoryLimit),
-    createdAt: previous?.createdAt || timestamp,
-    createdBy: previous?.createdBy || actor.displayName || actor.username || "",
-    createdById: previous?.createdById || actor.id || "",
-    updatedAt: timestamp,
-    updatedBy: actor.displayName || actor.username || "",
-    updatedById: actor.id || "",
-  };
-}
-
-const publicInvestmentAppraisalTemplateVersion = 1;
-const publicInvestmentAppraisalStatuses = new Set(["draft", "reviewing", "supplement", "completed", "rejected"]);
-const publicInvestmentAppraisalCheckStatuses = new Set(["pending", "pass", "supplement", "fail", "na"]);
-const publicInvestmentAppraisalChecklistIds = ["legal", "planning", "necessity", "scale", "land", "environment", "technical", "schedule", "cost", "capital", "effectiveness", "risk"] as const;
-
-function publicInvestmentAppraisalText(value: unknown, maxLength = 240, multiline = false): string {
-  const source = String(value || "").trim();
-  const normalized = multiline
-    ? source.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n")
-    : source.replace(/\s+/g, " ");
-  return normalized.slice(0, maxLength);
-}
-
-function publicInvestmentAppraisalIds(value: unknown, limit = 100): string[] {
-  return [...new Set((Array.isArray(value) ? value : []).map((item) => String(item || "").trim()).filter(Boolean))].slice(0, limit);
-}
-
-function normalizePublicInvestmentAppraisalChecklist(value: unknown): JsonRecord[] {
-  const saved = new Map((Array.isArray(value) ? value : [])
-    .filter(isRecord)
-    .map((item) => [String(item.id || ""), item]));
-  return publicInvestmentAppraisalChecklistIds.map((id) => {
-    const item = saved.get(id) || {};
-    const status = publicInvestmentAppraisalCheckStatuses.has(String(item.status || "")) ? String(item.status) : "pending";
-    return { id, status, note: publicInvestmentAppraisalText(item.note, 3000, true) };
-  });
-}
-
-function normalizePublicInvestmentAppraisalOpinions(state: JsonRecord, value: unknown): JsonRecord[] {
-  return (Array.isArray(value) ? value : [])
-    .filter(isRecord)
-    .map((item, index) => {
-      const personId = String(item.personId || "");
-      const status = String(item.status || "") === "received" ? "received" : "pending";
-      return {
-        id: String(item.id || `appraisal-opinion-${index}`),
-        unit: publicInvestmentAppraisalText(item.unit, 160),
-        personId: personId && personIsActive(personForId(state, personId)) ? personId : "",
-        dueDate: gpmbIsoDate(item.dueDate),
-        status,
-        response: publicInvestmentAppraisalText(item.response, 4000, true),
-        requestedAt: String(item.requestedAt || ""),
-        respondedAt: status === "received" ? String(item.respondedAt || new Date().toISOString()) : "",
-      };
-    })
-    .filter((item) => item.unit || item.personId)
-    .slice(-50);
-}
-
-function normalizePublicInvestmentAppraisalHistory(value: unknown): JsonRecord[] {
-  return (Array.isArray(value) ? value : [])
-    .filter(isRecord)
-    .map((item, index) => ({
-      id: String(item.id || `appraisal-history-${index}`),
-      action: publicInvestmentAppraisalText(item.action, 180),
-      details: publicInvestmentAppraisalText(item.details, 1000, true),
-      createdAt: String(item.createdAt || ""),
-      createdBy: publicInvestmentAppraisalText(item.createdBy, 160),
-      createdById: String(item.createdById || ""),
-    }))
-    .filter((item) => item.action || item.createdAt)
-    .slice(-200);
-}
-
-function publicInvestmentAppraisalAssignedPersonIds(record: JsonRecord): string[] {
-  return [...new Set([String(record.leadAppraiserId || ""), ...publicInvestmentAppraisalIds(record.assigneeIds)].filter(Boolean))];
-}
-
-function canManagePublicInvestmentAppraisalRecord(state: JsonRecord, actor: JsonRecord, record?: JsonRecord): boolean {
-  if (!moduleIsAvailableToAccount(state, actor, "public-investment-projects")) return false;
-  if (isAdmin(actor) || isDirector(actor)) return true;
-  if (!hasDepartmentTaskAccess(actor)) return false;
-  if (!record) return true;
-  return String(record.departmentId || "") === accountDepartmentId(state, actor);
-}
-
-function canViewPublicInvestmentAppraisalRecord(state: JsonRecord, actor: JsonRecord, record: JsonRecord): boolean {
-  if (!moduleIsAvailableToAccount(state, actor, "public-investment-projects")) return false;
-  if (canManagePublicInvestmentAppraisalRecord(state, actor, record)) return true;
-  return publicInvestmentAppraisalAssignedPersonIds(record).includes(accountPersonId(state, actor));
-}
-
-function canUpdatePublicInvestmentAppraisalRecord(state: JsonRecord, actor: JsonRecord, previous: JsonRecord | undefined): boolean {
-  if (!previous) return canManagePublicInvestmentAppraisalRecord(state, actor);
-  return canManagePublicInvestmentAppraisalRecord(state, actor, previous)
-    || publicInvestmentAppraisalAssignedPersonIds(previous).includes(accountPersonId(state, actor));
-}
-
-function canConcludePublicInvestmentAppraisalRecord(state: JsonRecord, actor: JsonRecord, record: JsonRecord): boolean {
-  if (isAdmin(actor) || isDirector(actor)) return true;
-  return ["manager", "deputy_manager"].includes(accountRole(actor))
-    && String(record.departmentId || "") === accountDepartmentId(state, actor);
-}
-
-function normalizePublicInvestmentAppraisal(state: JsonRecord, actor: JsonRecord, previous: JsonRecord | undefined, candidate: JsonRecord): JsonRecord | null {
-  if (!canUpdatePublicInvestmentAppraisalRecord(state, actor, previous)) return null;
-  const managerCanEdit = canManagePublicInvestmentAppraisalRecord(state, actor, previous || candidate);
-  const core = managerCanEdit ? candidate : previous || candidate;
-  const id = recordId(candidate);
-  const projectId = String(core.projectId || "").trim();
-  const project = records(state, "projectCatalog").find((item) => recordId(item) === projectId);
-  const code = publicInvestmentAppraisalText(core.code, 80).toUpperCase();
-  const title = publicInvestmentAppraisalText(core.title, 240);
-  const receivedDate = gpmbIsoDate(core.receivedDate);
-  const dueDate = gpmbIsoDate(core.dueDate);
-  const leadAppraiserId = String(core.leadAppraiserId || "");
-  const lead = personForId(state, leadAppraiserId);
-  if (!id || !project || !code || !title || !receivedDate || !dueDate || dueDate < receivedDate || !personIsActive(lead)) return null;
-  const departmentId = String(lead?.departmentId || previous?.departmentId || accountDepartmentId(state, actor));
-  if (!isAdmin(actor) && !isDirector(actor) && departmentId !== accountDepartmentId(state, actor)) return null;
-  const duplicate = records(state, "publicInvestmentAppraisals").some((item) => recordId(item) !== id
-    && publicInvestmentAppraisalText(item.code, 80).toLocaleLowerCase("vi") === code.toLocaleLowerCase("vi"));
-  if (duplicate) return null;
-  const assigneeIds = publicInvestmentAppraisalIds(core.assigneeIds).filter((personId) => personId !== leadAppraiserId);
-  if (!assigneeIds.every((personId) => personIsActive(personForId(state, personId)))) return null;
-  const taskId = String(core.taskId || "");
-  if (taskId && !records(state, "tasks").some((item) => recordId(item) === taskId && String(item.projectId || "") === projectId)) return null;
-  const archiveRecordIds = publicInvestmentAppraisalIds(core.archiveRecordIds);
-  const archiveIds = new Set(records(state, "archiveRecords").map(recordId));
-  if (!archiveRecordIds.every((archiveId) => archiveIds.has(archiveId))) return null;
-  const timestamp = new Date().toISOString();
-  const requestedStatus = publicInvestmentAppraisalStatuses.has(String(candidate.status || "")) ? String(candidate.status) : "draft";
-  const status = ["completed", "rejected"].includes(requestedStatus)
-    && !canConcludePublicInvestmentAppraisalRecord(state, actor, previous || { ...candidate, departmentId: String(lead?.departmentId || "") })
-      ? String(previous?.status || "reviewing")
-      : requestedStatus;
-  const checklist = normalizePublicInvestmentAppraisalChecklist(candidate.checklist);
-  const opinions = normalizePublicInvestmentAppraisalOpinions(state, candidate.opinions);
-  const conclusion = canConcludePublicInvestmentAppraisalRecord(state, actor, previous || { ...candidate, departmentId: String(lead?.departmentId || "") })
-    ? publicInvestmentAppraisalText(candidate.conclusion, 12000, true)
-    : publicInvestmentAppraisalText(previous?.conclusion, 12000, true);
-  const history = normalizePublicInvestmentAppraisalHistory(previous?.history);
-  const action = !previous
-    ? "Tạo hồ sơ thẩm định"
-    : String(previous.status || "") !== status
-      ? `Chuyển trạng thái sang ${status}`
-      : "Cập nhật hồ sơ thẩm định";
-  history.push({
-    id: `appraisal-history-${crypto.randomUUID()}`,
-    action,
-    details: `${code} · Checklist ${checklist.filter((item) => item.status !== "pending" && item.status !== "na").length}/${checklist.filter((item) => item.status !== "na").length}`,
-    createdAt: timestamp,
-    createdBy: String(actor.displayName || actor.username || ""),
-    createdById: String(actor.id || ""),
-  });
-  return {
-    ...(previous ? clone(previous) : {}),
-    id,
-    projectId,
-    projectName: String(project.name || ""),
-    code,
-    title,
-    stage: ["investment-policy", "investment-decision", "adjustment"].includes(String(core.stage || "")) ? String(core.stage) : "investment-decision",
-    projectGroup: ["A", "B", "C", "other"].includes(String(core.projectGroup || "")) ? String(core.projectGroup) : "C",
-    sector: publicInvestmentAppraisalText(core.sector, 160),
-    authority: publicInvestmentAppraisalText(core.authority, 180),
-    capitalSource: publicInvestmentAppraisalText(core.capitalSource, 220),
-    hasConstructionComponent: core.hasConstructionComponent === true,
-    receivedDate,
-    dueDate,
-    status,
-    departmentId,
-    leadAppraiserId,
-    assigneeIds,
-    taskId,
-    archiveRecordIds,
-    templateVersion: publicInvestmentAppraisalTemplateVersion,
-    checklist,
-    opinions,
-    conclusion,
-    history: history.slice(-200),
-    createdAt: previous?.createdAt || timestamp,
-    createdBy: previous?.createdBy || actor.displayName || actor.username || "",
-    createdById: previous?.createdById || actor.id || "",
-    updatedAt: timestamp,
-    updatedBy: actor.displayName || actor.username || "",
-    updatedById: actor.id || "",
-  };
-}
-
-const publicInvestmentProjectTemplateVersion = 1;
-const publicInvestmentProjectStatuses = new Set(["draft", "active", "on-hold", "completed"]);
-const publicInvestmentProjectStageStatuses = new Set(["pending", "in-progress", "completed", "blocked"]);
-const publicInvestmentProjectCheckStatuses = new Set(["pending", "pass", "missing", "na"]);
-const publicInvestmentProjectMilestoneStatuses = new Set(["pending", "in-progress", "completed", "delayed"]);
-const publicInvestmentProjectRiskLevels = new Set(["low", "medium", "high", "critical"]);
-const publicInvestmentProjectRiskStatuses = new Set(["open", "monitoring", "resolved"]);
-const publicInvestmentProjectStageIds = ["preparation", "appraisal", "implementation-preparation", "implementation", "handover", "settlement"] as const;
-const publicInvestmentProjectChecks = [
-  ["policy", "preparation"], ["planning", "preparation"], ["survey", "preparation"],
-  ["appraisal-result", "appraisal"], ["investment-decision", "appraisal"], ["capital-plan", "appraisal"],
-  ["land-gpmb", "implementation-preparation"], ["design", "implementation-preparation"], ["environment-permits", "implementation-preparation"], ["procurement", "implementation-preparation"],
-  ["contracts", "implementation"], ["quality", "implementation"], ["disbursement", "implementation"],
-  ["acceptance", "handover"], ["asset-handover", "handover"],
-  ["settlement-file", "settlement"], ["settlement-approval", "settlement"], ["post-evaluation", "settlement"],
-] as const;
-
-function publicInvestmentProjectIds(value: unknown, limit = 200): string[] {
-  return [...new Set((Array.isArray(value) ? value : []).map((item) => String(item || "").trim()).filter(Boolean))].slice(0, limit);
-}
-
-function normalizePublicInvestmentProjectStages(value: unknown): JsonRecord[] {
-  const saved = new Map((Array.isArray(value) ? value : []).filter(isRecord).map((item) => [String(item.id || ""), item]));
-  return publicInvestmentProjectStageIds.map((id, index) => {
-    const item = saved.get(id) || {};
-    return {
-      id,
-      status: publicInvestmentProjectStageStatuses.has(String(item.status || "")) ? String(item.status) : index === 0 ? "in-progress" : "pending",
-      plannedStart: gpmbIsoDate(item.plannedStart),
-      plannedEnd: gpmbIsoDate(item.plannedEnd),
-      actualEnd: gpmbIsoDate(item.actualEnd),
-      note: publicInvestmentAppraisalText(item.note, 3000, true),
-    };
-  });
-}
-
-function normalizePublicInvestmentProjectChecklist(value: unknown): JsonRecord[] {
-  const saved = new Map((Array.isArray(value) ? value : []).filter(isRecord).map((item) => [String(item.id || ""), item]));
-  return publicInvestmentProjectChecks.map(([id]) => {
-    const item = saved.get(id) || {};
-    return {
-      id,
-      status: publicInvestmentProjectCheckStatuses.has(String(item.status || "")) ? String(item.status) : "pending",
-      note: publicInvestmentAppraisalText(item.note, 3000, true),
-      archiveRecordId: String(item.archiveRecordId || ""),
-    };
-  });
-}
-
-function normalizePublicInvestmentProjectMilestones(state: JsonRecord, value: unknown): JsonRecord[] | null {
-  const rows = (Array.isArray(value) ? value : []).filter(isRecord).map((item) => ({
-    id: String(item.id || `project-milestone-${crypto.randomUUID()}`),
-    title: publicInvestmentAppraisalText(item.title, 240),
-    stageId: publicInvestmentProjectStageIds.includes(String(item.stageId || "") as typeof publicInvestmentProjectStageIds[number]) ? String(item.stageId) : "preparation",
-    ownerId: String(item.ownerId || ""),
-    dueDate: gpmbIsoDate(item.dueDate),
-    completedDate: gpmbIsoDate(item.completedDate),
-    status: publicInvestmentProjectMilestoneStatuses.has(String(item.status || "")) ? String(item.status) : "pending",
-    note: publicInvestmentAppraisalText(item.note, 3000, true),
-  })).filter((item) => item.title).slice(-300);
-  if (rows.some((item) => item.ownerId && !personIsActive(personForId(state, item.ownerId)))) return null;
-  return rows;
-}
-
-function normalizePublicInvestmentProjectRisks(state: JsonRecord, value: unknown): JsonRecord[] | null {
-  const rows = (Array.isArray(value) ? value : []).filter(isRecord).map((item) => ({
-    id: String(item.id || `project-risk-${crypto.randomUUID()}`),
-    title: publicInvestmentAppraisalText(item.title, 300),
-    level: publicInvestmentProjectRiskLevels.has(String(item.level || "")) ? String(item.level) : "medium",
-    status: publicInvestmentProjectRiskStatuses.has(String(item.status || "")) ? String(item.status) : "open",
-    ownerId: String(item.ownerId || ""),
-    dueDate: gpmbIsoDate(item.dueDate),
-    resolution: publicInvestmentAppraisalText(item.resolution, 4000, true),
-  })).filter((item) => item.title).slice(-200);
-  if (rows.some((item) => item.ownerId && !personIsActive(personForId(state, item.ownerId)))) return null;
-  return rows;
-}
-
-function normalizePublicInvestmentProjectHistory(value: unknown): JsonRecord[] {
-  return (Array.isArray(value) ? value : []).filter(isRecord).map((item) => ({
-    id: String(item.id || `project-history-${crypto.randomUUID()}`),
-    action: publicInvestmentAppraisalText(item.action, 180),
-    details: publicInvestmentAppraisalText(item.details, 1200, true),
-    createdAt: String(item.createdAt || ""),
-    createdBy: publicInvestmentAppraisalText(item.createdBy, 160),
-    createdById: String(item.createdById || ""),
-  })).filter((item) => item.action || item.createdAt).slice(-300);
-}
-
-function publicInvestmentProjectAssignedPersonIds(record: JsonRecord): string[] {
-  return [...new Set([String(record.managerId || ""), ...publicInvestmentProjectIds(record.participantIds)].filter(Boolean))];
-}
-
-function canManagePublicInvestmentProjectRecord(state: JsonRecord, actor: JsonRecord, record?: JsonRecord): boolean {
-  if (!moduleIsAvailableToAccount(state, actor, "public-investment-projects")) return false;
-  if (isAdmin(actor) || isDirector(actor)) return true;
-  if (!["manager", "deputy_manager", "section_head"].includes(accountRole(actor))) return false;
-  return !record || String(record.departmentId || "") === accountDepartmentId(state, actor);
-}
-
-function canViewPublicInvestmentProjectRecord(state: JsonRecord, actor: JsonRecord, record: JsonRecord): boolean {
-  if (!moduleIsAvailableToAccount(state, actor, "public-investment-projects")) return false;
-  return canManagePublicInvestmentProjectRecord(state, actor, record)
-    || publicInvestmentProjectAssignedPersonIds(record).includes(accountPersonId(state, actor));
-}
-
-function canUpdatePublicInvestmentProjectRecord(state: JsonRecord, actor: JsonRecord, previous?: JsonRecord): boolean {
-  if (!previous) return canManagePublicInvestmentProjectRecord(state, actor);
-  return canManagePublicInvestmentProjectRecord(state, actor, previous)
-    || publicInvestmentProjectAssignedPersonIds(previous).includes(accountPersonId(state, actor));
-}
-
-function validPublicInvestmentProjectGates(stages: JsonRecord[], checklist: JsonRecord[]): boolean {
-  for (let index = 0; index < stages.length; index += 1) {
-    const stage = stages[index];
-    if (String(stage.plannedStart || "") && String(stage.plannedEnd || "") && String(stage.plannedEnd) < String(stage.plannedStart)) return false;
-    if (index > 0 && ["in-progress", "completed", "blocked"].includes(String(stage.status || "")) && String(stages[index - 1].status || "") !== "completed") return false;
-    if (String(stage.status || "") === "completed") {
-      const requiredIds = publicInvestmentProjectChecks.filter(([, stageId]) => stageId === stage.id).map(([id]) => id);
-      if (checklist.filter((item) => requiredIds.includes(String(item.id) as typeof publicInvestmentProjectChecks[number][0])).some((item) => !["pass", "na"].includes(String(item.status || "")))) return false;
-    }
-  }
-  return true;
-}
-
-function normalizePublicInvestmentProject(state: JsonRecord, actor: JsonRecord, previous: JsonRecord | undefined, candidate: JsonRecord): JsonRecord | null {
-  if (!canUpdatePublicInvestmentProjectRecord(state, actor, previous)) return null;
-  const managerCanEdit = canManagePublicInvestmentProjectRecord(state, actor, previous || candidate);
-  const core = managerCanEdit ? candidate : previous || candidate;
-  const id = recordId(candidate);
-  const projectId = String(core.projectId || "");
-  const project = records(state, "projectCatalog").find((item) => recordId(item) === projectId);
-  const code = publicInvestmentAppraisalText(core.code, 80).toUpperCase();
-  const managerId = String(core.managerId || "");
-  const manager = personForId(state, managerId);
-  if (!id || !project || !code || !personIsActive(manager)) return null;
-  const departmentId = String(manager?.departmentId || previous?.departmentId || accountDepartmentId(state, actor));
-  if (!isAdmin(actor) && !isDirector(actor) && departmentId !== accountDepartmentId(state, actor)) return null;
-  if (records(state, "publicInvestmentProjects").some((item) => recordId(item) !== id && (String(item.projectId || "") === projectId || publicInvestmentAppraisalText(item.code, 80).toLocaleLowerCase("vi") === code.toLocaleLowerCase("vi")))) return null;
-  const participantIds = publicInvestmentProjectIds(core.participantIds).filter((personId) => personId !== managerId);
-  if (!participantIds.every((personId) => personIsActive(personForId(state, personId)))) return null;
-  const archiveRecordIds = publicInvestmentProjectIds(core.archiveRecordIds);
-  const archiveIds = new Set(records(state, "archiveRecords").map(recordId));
-  if (!archiveRecordIds.every((archiveId) => archiveIds.has(archiveId))) return null;
-  const candidateStages = managerCanEdit ? candidate.stages : previous?.stages;
-  const stages = normalizePublicInvestmentProjectStages(candidateStages);
-  const checklist = normalizePublicInvestmentProjectChecklist(candidate.checklist);
-  if (!validPublicInvestmentProjectGates(stages, checklist)) return null;
-  const milestones = normalizePublicInvestmentProjectMilestones(state, candidate.milestones);
-  const risks = normalizePublicInvestmentProjectRisks(state, candidate.risks);
-  if (!milestones || !risks) return null;
-  const requestedStatus = publicInvestmentProjectStatuses.has(String(core.status || "")) ? String(core.status) : "draft";
-  if (requestedStatus === "completed" && stages.some((stage) => stage.status !== "completed")) return null;
-  const plannedStart = gpmbIsoDate(core.plannedStart);
-  const plannedEnd = gpmbIsoDate(core.plannedEnd);
-  if (plannedStart && plannedEnd && plannedEnd < plannedStart) return null;
-  const timestamp = new Date().toISOString();
-  const history = normalizePublicInvestmentProjectHistory(previous?.history);
-  const phase = String(stages.find((stage) => stage.status !== "completed")?.id || "settlement");
-  history.push({
-    id: `project-history-${crypto.randomUUID()}`,
-    action: previous ? "Cập nhật hồ sơ dự án" : "Khởi tạo hồ sơ dự án",
-    details: `${code} · ${phase}`,
-    createdAt: timestamp,
-    createdBy: String(actor.displayName || actor.username || ""),
-    createdById: String(actor.id || ""),
-  });
-  return {
-    ...(previous ? clone(previous) : {}),
-    id,
-    projectId,
-    projectName: String(project.name || ""),
-    code,
-    status: requestedStatus,
-    phase,
-    projectGroup: ["A", "B", "C", "other"].includes(String(core.projectGroup || "")) ? String(core.projectGroup) : "C",
-    sector: publicInvestmentAppraisalText(core.sector, 160),
-    investor: publicInvestmentAppraisalText(core.investor, 240),
-    authority: publicInvestmentAppraisalText(core.authority, 200),
-    capitalSource: publicInvestmentAppraisalText(core.capitalSource, 240),
-    totalInvestment: Math.max(0, Math.round(Number(core.totalInvestment) || 0)),
-    decisionNo: publicInvestmentAppraisalText(core.decisionNo, 120),
-    decisionDate: gpmbIsoDate(core.decisionDate),
-    plannedStart,
-    plannedEnd,
-    objective: publicInvestmentAppraisalText(core.objective, 6000, true),
-    departmentId,
-    managerId,
-    participantIds,
-    archiveRecordIds,
-    templateVersion: publicInvestmentProjectTemplateVersion,
-    stages,
-    checklist,
-    milestones,
-    risks,
-    history: history.slice(-300),
-    createdAt: previous?.createdAt || timestamp,
-    createdBy: previous?.createdBy || actor.displayName || actor.username || "",
-    createdById: previous?.createdById || actor.id || "",
-    updatedAt: timestamp,
-    updatedBy: actor.displayName || actor.username || "",
-    updatedById: actor.id || "",
-  };
-}
-
-function synchronizeGpmbCaseWorkflowLinks(state: JsonRecord, actor: JsonRecord): { updatedCaseIds: string[]; deletedCaseIds: string[] } {
-  const workflows = new Map(records(state, "gpmbWorkflows").map((workflow) => [recordId(workflow), workflow]));
-  const updatedCaseIds: string[] = [];
-  const deletedCaseIds: string[] = [];
-  const timestamp = new Date().toISOString();
-  const actorName = String(actor.displayName || actor.username || "");
-  const retained: JsonRecord[] = [];
-  records(state, "gpmbCases").forEach((record) => {
-    const workflow = workflows.get(String(record.workflowId || ""));
-    if (!workflow) {
-      deletedCaseIds.push(recordId(record));
-      return;
-    }
-    const availableSteps = gpmbCaseEnabledSteps(workflow);
-    const currentStepId = String(record.currentStepId || "");
-    const linkedStepId = availableSteps.some((step) => String(step.id || "") === currentStepId)
-      ? currentStepId
-      : String(workflow.currentStepId || availableSteps[0]?.id || "");
-    if (!linkedStepId) {
-      deletedCaseIds.push(recordId(record));
-      return;
-    }
-    if (String(record.projectId || "") === String(workflow.projectId || "")
-      && String(record.projectName || "") === String(workflow.projectName || "")
-      && currentStepId === linkedStepId) {
-      retained.push(record);
-      return;
-    }
-    updatedCaseIds.push(recordId(record));
-    retained.push({
-      ...record,
-      projectId: String(workflow.projectId || ""),
-      projectName: String(workflow.projectName || ""),
-      currentStepId: linkedStepId,
-      updatedAt: timestamp,
-      updatedBy: actorName,
-      updatedById: String(actor.id || ""),
-    });
-  });
-  state.gpmbCases = retained;
-  return { updatedCaseIds: updatedCaseIds.filter(Boolean), deletedCaseIds: deletedCaseIds.filter(Boolean) };
 }
 
 function synchronizeGpmbWorkflowTaskLinks(state: JsonRecord, actor: JsonRecord): { updatedTaskIds: string[]; deletedTaskIds: string[] } {
@@ -3888,11 +2974,8 @@ function canUpsert(state: JsonRecord, actor: JsonRecord, collection: CollectionN
   if (collection === "systemSettings") return isAdmin(actor);
   if (collection === "notifications") return notificationAcknowledgementIsValid(state, actor, previous, next);
   if (collection === "gpmbWorkflows") return canManageGpmbWorkflow(state, actor);
-  if (collection === "gpmbCases") return canManageGpmbWorkflow(state, actor);
-  if (collection === "publicInvestmentAppraisals") return canUpdatePublicInvestmentAppraisalRecord(state, actor, previous);
-  if (collection === "publicInvestmentProjects") return canUpdatePublicInvestmentProjectRecord(state, actor, previous);
   if (collection === "tasks" && typeof gpmbWorkflowManagedTask === "function" && (gpmbWorkflowManagedTask(previous) || gpmbWorkflowManagedTask(next))) {
-    return !!previous && gpmbWorkflowTaskChangeAllowed(state, actor, previous, next);
+    return Boolean(previous) && gpmbWorkflowTaskChangeAllowed(state, actor, previous, next);
   }
   if (collection === "calendarEvents") {
     return validCalendarEvent(state, next) && canManageCalendarEvent(state, actor)
@@ -3923,34 +3006,12 @@ function canUpsert(state: JsonRecord, actor: JsonRecord, collection: CollectionN
   return false;
 }
 
-function collectionPermissionDeniedReason(collection: CollectionName): string {
-  if (collection === "notifications") return "Invalid notification acknowledgement.";
-  if (collection === "gpmbWorkflows") return "GPMB workflow update is outside account scope.";
-  if (collection === "gpmbCases") return "GPMB case update is outside account scope.";
-  if (collection === "publicInvestmentAppraisals") return "Public investment appraisal update is outside account scope.";
-  if (collection === "publicInvestmentProjects") return "Public investment project update is outside account scope.";
-  if (collection === "people") return "Personnel update is outside account scope.";
-  if (collection === "accounts") return "Account update is outside account scope.";
-  if (collection === "calendarEvents") return "Calendar update is outside account scope.";
-  if (collection === "projectCatalog") return "Project catalog update is outside account scope.";
-  if (collection === "bulletins") return "Bulletin update is outside account scope.";
-  if (collection === "archiveRecords") return "Archive update is outside account scope.";
-  if (collection === "evaluations") return "Personal KPI update is outside account scope.";
-  if (collection === "departmentEvaluations") return "Department KPI update is outside account scope.";
-  if (collection === "supportRequests") return "Support request update is outside account scope.";
-  if (collection === "activityLog") return "Activity log update is outside account scope.";
-  if (collection === "systemSettings") return "System setting update requires administrator access.";
-  return "Permission denied.";
-}
-
 function personHasRetainedReferences(state: JsonRecord, personId: string): boolean {
   if (!personId) return false;
   if (records(state, "tasks").some((task) => taskParticipantValues(task).includes(personId))) return true;
   if (records(state, "evaluations").some((evaluation) => String(evaluation.personId || "") === personId)) return true;
   if (records(state, "accounts").some((account) => String(account.personId || "") === personId)) return true;
   if (records(state, "activityLog").some((entry) => String(entry.personId || "") === personId)) return true;
-  if (records(state, "publicInvestmentAppraisals").some((record) => publicInvestmentAppraisalAssignedPersonIds(record).includes(personId))) return true;
-  if (records(state, "publicInvestmentProjects").some((record) => publicInvestmentProjectAssignedPersonIds(record).includes(personId))) return true;
   return records(state, "calendarEvents").some((event) => [
     ...calendarIds(event.leaderIds),
     ...calendarIds(event.participantIds),
@@ -3961,22 +3022,12 @@ function canDelete(state: JsonRecord, actor: JsonRecord, collection: CollectionN
   if (collection === "systemSettings") return false;
   if (collection === "notifications") return false;
   if (collection === "gpmbWorkflows") return isAdmin(actor);
-  if (collection === "gpmbCases") return isAdmin(actor);
-  if (collection === "publicInvestmentAppraisals") return isAdmin(actor);
-  if (collection === "publicInvestmentProjects") return isAdmin(actor);
   if (collection === "calendarEvents") return canManageCalendarEvent(state, actor)
     && !records(state, "tasks").some((task) => task.sourceCalendarEventId === previous.id);
   if (collection === "people") return canManagePeople(state, actor) && !personHasRetainedReferences(state, recordId(previous));
-  if (collection === "archiveRecords" && (
-    records(state, "publicInvestmentAppraisals").some((record) => publicInvestmentAppraisalIds(record.archiveRecordIds).includes(recordId(previous)))
-    || records(state, "publicInvestmentProjects").some((record) => publicInvestmentProjectIds(record.archiveRecordIds).includes(recordId(previous)))
-  )) return false;
-  if (collection === "projectCatalog") return moduleIsAvailableToAccount(state, actor, "tasks")
-    && (isAdmin(actor) || hasDepartmentManagement(actor) || accountRole(actor) === "section_head")
-    && !records(state, "publicInvestmentAppraisals").some((record) => String(record.projectId || "") === recordId(previous))
-    && !records(state, "publicInvestmentProjects").some((record) => String(record.projectId || "") === recordId(previous));
   if (isAdmin(actor)) return true;
   if (collection === "activityLog") return false;
+  if (collection === "projectCatalog") return moduleIsAvailableToAccount(state, actor, "tasks") && (isAdmin(actor) || hasDepartmentManagement(actor) || accountRole(actor) === "section_head");
   if (collection === "accounts") return false;
   if (collection === "bulletins" || collection === "archiveRecords" || collection === "supportRequests") return false;
   if (collection === "tasks") return false;
@@ -3995,36 +3046,15 @@ function taskParticipantDepartmentId(state: JsonRecord, participantId: string): 
   return String(person?.departmentId || "");
 }
 
-function taskHasParticipantInDepartment(state: JsonRecord, task: JsonRecord, departmentId: string, lookup?: TaskParticipantLookup): boolean {
-  return taskParticipantValues(task).some((personId) => lookup
-    ? String(lookup(personId)?.departmentId || "") === departmentId
-    : taskParticipantDepartmentId(state, personId) === departmentId);
+function taskHasParticipantInDepartment(state: JsonRecord, task: JsonRecord, departmentId: string): boolean {
+  return taskParticipantValues(task).some((personId) => taskParticipantDepartmentId(state, personId) === departmentId);
 }
 
-function taskVisibilityFilter(state: JsonRecord, account: JsonRecord, lookup = taskParticipantViewLookup(state), includeWorkflowOverview = true): (task: JsonRecord) => boolean {
-  if (canViewSystemContent(account)) return () => true;
-  // Resolve scope once per synchronous projection, never across requests.
-  const gpmbAllowed = includeWorkflowOverview && canManageGpmbWorkflow(state, account);
-  const departmentScoped = hasDepartmentManagement(account) || accountRole(account) === "section_head";
-  const departmentId = departmentScoped ? accountDepartmentId(state, account) : "";
-  const personId = departmentScoped ? "" : accountPersonId(state, account);
-  const participantIds = departmentScoped ? [] : [...new Set([personId,
-    String(account.personId || account.person_id || ""), recordId(account)]
-    .filter(Boolean).map((id) => String(lookup(id)?.id || id)))];
-  return (task) => (gpmbAllowed && gpmbWorkflowManagedTask(task)) || (departmentScoped
-    ? taskHasParticipantInDepartment(state, task, departmentId, lookup)
-    : participantIds.some((id) => taskParticipant(state, task, id, lookup)));
-}
-
-function taskIsVisibleToAccount(state: JsonRecord, account: JsonRecord, task: JsonRecord): boolean {
-  return taskVisibilityFilter(state, account)(task);
-}
-
-function taskParticipantDirectory(state: JsonRecord, tasks: JsonRecord[], primaryPeople: JsonRecord[], lookup = taskParticipantViewLookup(state)): JsonRecord[] {
+function taskParticipantDirectory(state: JsonRecord, tasks: JsonRecord[], primaryPeople: JsonRecord[]): JsonRecord[] {
   const directory = new Map(primaryPeople.map((person) => [recordId(person), person]));
   tasks.forEach((task) => {
     taskParticipantValues(task).forEach((participantId) => {
-      const person = lookup(participantId);
+      const person = taskParticipantPerson(state, participantId);
       const id = recordId(person);
       if (!id || directory.has(id)) return;
       // Task participants only need a compact directory entry for display.
@@ -4045,16 +3075,7 @@ function visibleState(state: JsonRecord, account: JsonRecord): JsonRecord {
   if (canViewSystemContent(account)) {
     const output = sanitizedState(state);
     Object.assign(output, calendarState);
-    if (!canManageGpmbWorkflow(state, account)) {
-      output.gpmbWorkflows = [];
-      output.gpmbCases = [];
-    }
-    output.publicInvestmentAppraisals = moduleIsAvailableToAccount(state, account, "public-investment-projects")
-      ? records(state, "publicInvestmentAppraisals").filter((record) => canViewPublicInvestmentAppraisalRecord(state, account, record))
-      : [];
-    output.publicInvestmentProjects = moduleIsAvailableToAccount(state, account, "public-investment-projects")
-      ? records(state, "publicInvestmentProjects").filter((record) => canViewPublicInvestmentProjectRecord(state, account, record))
-      : [];
+    if (!canManageGpmbWorkflow(state, account)) output.gpmbWorkflows = [];
     output.notifications = notificationFeedForAccount(state, account);
     // Support conversations are private to the reporter and Admin, even when
     // a non-Admin account is granted broad read access for operational data.
@@ -4070,8 +3091,12 @@ function visibleState(state: JsonRecord, account: JsonRecord): JsonRecord {
   const departmentId = accountDepartmentId(state, account);
   const departmentScoped = hasDepartmentManagement(account) || accountRole(account) === "section_head";
   const gpmbWorkflowAllowed = canManageGpmbWorkflow(state, account);
-  const participantLookup = taskParticipantViewLookup(state);
-  const visibleTasks = records(state, "tasks").filter(taskVisibilityFilter(state, account, participantLookup));
+  const visibleTasks = records(state, "tasks").filter((task) =>
+    (gpmbWorkflowAllowed && gpmbWorkflowManagedTask(task))
+      || (departmentScoped
+        ? taskHasParticipantInDepartment(state, task, departmentId)
+        : taskParticipant(state, task, personId) || taskAssigner(task, account)),
+  );
   const primaryPeople = departmentScoped
     ? records(state, "people").filter((person) => String(person.departmentId || "") === departmentId)
     : records(state, "people").filter((person) => String(person.id || "") === personId);
@@ -4079,16 +3104,9 @@ function visibleState(state: JsonRecord, account: JsonRecord): JsonRecord {
     ...state,
     ...calendarState,
     accounts: [resolvedPersonnelAccount(state, account)],
-    people: gpmbWorkflowAllowed ? records(state, "people") : taskParticipantDirectory(state, visibleTasks, primaryPeople, participantLookup),
+    people: gpmbWorkflowAllowed ? records(state, "people") : taskParticipantDirectory(state, visibleTasks, primaryPeople),
     tasks: visibleTasks,
     gpmbWorkflows: gpmbWorkflowAllowed ? records(state, "gpmbWorkflows") : [],
-    gpmbCases: gpmbWorkflowAllowed ? records(state, "gpmbCases") : [],
-    publicInvestmentAppraisals: moduleIsAvailableToAccount(state, account, "public-investment-projects")
-      ? records(state, "publicInvestmentAppraisals").filter((record) => canViewPublicInvestmentAppraisalRecord(state, account, record))
-      : [],
-    publicInvestmentProjects: moduleIsAvailableToAccount(state, account, "public-investment-projects")
-      ? records(state, "publicInvestmentProjects").filter((record) => canViewPublicInvestmentProjectRecord(state, account, record))
-      : [],
     evaluations: records(state, "evaluations").filter((evaluation) =>
       departmentScoped
         ? String(personForId(state, String(evaluation.personId || ""))?.departmentId || "") === departmentId
@@ -4363,18 +3381,6 @@ function validPatch(value: unknown): value is StatePatch {
   return true;
 }
 
-function taskCreationUpsert(patch: StatePatch): MutationEntry | null {
-  const operations = patch.collections?.tasks;
-  return Object.keys(patch.collections || {}).length === 1 && !(patch.fields || []).length
-    && operations?.upserts?.length === 1 && !(operations.deletes || []).length
-    && operations.upserts[0].baseValue == null && String(operations.upserts[0].id).length <= 150 ? operations.upserts[0] : null;
-}
-
-async function taskCreationCommand(create: MutationEntry, sessionHash: string): Promise<TaskCommandCommit> {
-  return { taskId: String(create.id), commandId: `create:${create.id}`, command: "save-task", creating: true,
-    compactResponse: true, sessionHash, requestHash: await sha256(JSON.stringify(canonical({ taskId: create.id, value: create.value }))) };
-}
-
 function patchRemovesUnsafeAmountOfData(current: JsonRecord, patch: StatePatch): boolean {
   const protectedCollections: CollectionName[] = ["people", "tasks", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts"];
   let currentTotal = 0;
@@ -4397,7 +3403,8 @@ function patchRemovesUnsafeAmountOfData(current: JsonRecord, patch: StatePatch):
 
 function addServerActivity(state: JsonRecord, actor: JsonRecord, changed: number): void {
   if (!changed) return;
-  appendTaskCommandActivity(state, {
+  const activityLog = records(state, "activityLog");
+  activityLog.push({
     id: `server-sync-${crypto.randomUUID()}`,
     action: "Dong bo",
     module: "He thong",
@@ -4409,6 +3416,7 @@ function addServerActivity(state: JsonRecord, actor: JsonRecord, changed: number
     createdBy: String(actor.displayName || actor.username || "Tai khoan"),
     createdById: String(actor.id || ""),
   });
+  state.activityLog = activityLog.slice(-5000);
 }
 
 function addCalendarEventActivity(state: JsonRecord, actor: JsonRecord, action: string, event: JsonRecord): void {
@@ -4455,11 +3463,9 @@ function systemSettingConflict(id: string, previous: JsonRecord | undefined, ope
 
 function normalizeSystemSettingCandidate(operation: MutationEntry): JsonRecord | null {
   if (!isRecord(operation.value)) return null;
-  const rawId = String(operation.id || "").trim();
-  const rawKey = String(operation.value.key || "").trim();
-  const key = canonicalSystemSettingKey(rawKey);
-  const id = systemSettingId(key);
-  if (!rawId || !key || ![systemSettingId(rawKey), id].includes(rawId) || !systemSettingKeys().includes(key)) return null;
+  const id = String(operation.id || "").trim();
+  const key = String(operation.value.key || "").trim();
+  if (!id || !key || id !== systemSettingId(key) || !systemSettingKeys().includes(key)) return null;
   if (!Object.prototype.hasOwnProperty.call(operation.value, "value")) return null;
   return { id, key, value: clone(operation.value.value) };
 }
@@ -4512,15 +3518,14 @@ function applyLegacySystemSettingFields(next: JsonRecord, current: JsonRecord, a
   return changed;
 }
 
-function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): { state: JsonRecord; denied: DeniedMutation[]; changed: number; serverNotificationIds: string[]; serverGeneratedTaskIds: string[]; serverUpdatedGpmbWorkflowIds: string[]; serverUpdatedGpmbCaseIds: string[]; serverDeletedGpmbCaseIds: string[]; serverDeletedTaskIds: string[]; serverDeletedNotificationIds: string[]; serverCleanupActivityIds: string[] } {
+function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): { state: JsonRecord; denied: DeniedMutation[]; changed: number; serverNotificationIds: string[]; serverGeneratedTaskIds: string[]; serverUpdatedGpmbWorkflowIds: string[]; serverDeletedTaskIds: string[]; serverDeletedNotificationIds: string[]; serverCleanupActivityIds: string[] } {
   const next = clone(current);
   ensureSystemSettings(next);
   const denied: DeniedMutation[] = [];
   const serverNotificationIds: string[] = [];
   const calendarAuditEvents: Array<{ action: string; event: JsonRecord }> = [];
   const blockedStoppedRecurrenceTaskIds = new Set<string>();
-  const acceptedTaskIds = new Set<string>();
-  let changed = purgeRetiredLegacyTasks(next);
+  let changed = purgeRetiredAssignmentTasks(next);
 
   collections.forEach((collection) => {
     const changes = patch.collections?.[collection];
@@ -4540,9 +3545,7 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
           denied.push({ scope: collection, id, reason: "Invalid system setting." });
           return;
         }
-        id = String(candidate.id || id);
-        previous = values.get(id);
-        const baseValue = isRecord(operation.baseValue) ? canonicalSystemSettingRecord(operation.baseValue) : null;
+        const baseValue = isRecord(operation.baseValue) ? operation.baseValue : null;
         if (previous && (!baseValue || !sameJson(baseValue, previous))) {
           denied.push(systemSettingConflict(id, previous, operation));
           return;
@@ -4561,28 +3564,6 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
       }
       const serverValue = collection === "accounts" && previous ? sanitizedAccount(previous) : previous;
       let candidate = value;
-      if (collection === "notifications" && candidate.notificationType === "acknowledgement") {
-        const sourceId = String(candidate.sourceNotificationId || "").trim();
-        const canonicalId = notificationAcknowledgementId(recordId(actor), sourceId);
-        if (String(candidate.recipientAccountId || "") !== recordId(actor)
-          || ![canonicalId, `notification-ack:${sourceId}`].includes(id)) {
-          denied.push({ scope: collection, id, reason: "Invalid notification acknowledgement." });
-          return;
-        }
-        id = canonicalId;
-        candidate = { ...candidate, id };
-        previous = values.get(id);
-        if (!notificationAcknowledgementIsValid(next, actor, previous, candidate)) {
-          denied.push({ scope: collection, id, reason: "Invalid notification acknowledgement." });
-          return;
-        }
-        // Read/dismiss updates commute within one recipient. An old tab must
-        // neither clear a dismissal nor overwrite another recipient's row.
-        candidate = { ...candidate, readAt: candidate.readAt || previous?.readAt || "",
-          dismissedAt: candidate.dismissedAt || previous?.dismissedAt || "" };
-        if (!sameJson(previous, candidate)) { values.set(id, clone(candidate)); changed += 1; }
-        return;
-      }
       if (
         collection === "activityLog"
         && String(candidate.action || "") === "Tự tạo định kỳ"
@@ -4591,22 +3572,6 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
       let taskBaseValue = collection === "tasks" && isRecord(operation.baseValue) ? operation.baseValue : null;
       const supportRequestBaseValue = collection === "supportRequests" && isRecord(operation.baseValue) ? operation.baseValue : null;
       if (collection === "tasks") {
-        if (!previous && String(candidate.recurrenceSourceId || "") && [...values.values()].some((task) =>
-          taskRecurrenceSeriesKey(task) === taskRecurrenceSeriesKey(candidate) && task.due === candidate.due)) {
-          blockedStoppedRecurrenceTaskIds.add(id);
-          return;
-        }
-        if (previous && ["passed", "failed"].includes(String(candidate.completionReviewStatus || ""))
-          && candidate.completionReviewStatus !== previous.completionReviewStatus) {
-          if (!canReviewTaskCompletion(next, actor, previous)) {
-            denied.push({ scope: collection, id, reason: "Completion review permission denied." });
-            return;
-          }
-          if (!taskCompletionReviewChange(previous, candidate) && !taskCompletionRecoveryChange(previous, candidate)) {
-            denied.push({ scope: collection, id, reason: "Invalid task completion review." });
-            return;
-          }
-        }
         candidate = normalizeTaskMutationCandidate(previous, candidate);
         const recurrenceSafeCandidate = preserveStoppedRecurringTask(next, candidate, previous);
         if (!recurrenceSafeCandidate) {
@@ -4645,45 +3610,6 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
         }
         candidate = normalized;
       }
-      if (collection === "gpmbCases") {
-        const normalized = normalizeGpmbCase(next, actor, previous, candidate);
-        if (!normalized) {
-          denied.push({ scope: collection, id, reason: "Invalid GPMB case record." });
-          return;
-        }
-        candidate = normalized;
-      }
-      if (collection === "publicInvestmentAppraisals") {
-        const normalized = normalizePublicInvestmentAppraisal(next, actor, previous, candidate);
-        if (!normalized) {
-          denied.push({ scope: collection, id, reason: "Invalid public investment appraisal record." });
-          return;
-        }
-        candidate = normalized;
-      }
-      if (collection === "publicInvestmentProjects") {
-        const normalized = normalizePublicInvestmentProject(next, actor, previous, candidate);
-        if (!normalized) {
-          denied.push({ scope: collection, id, reason: "Invalid public investment project record." });
-          return;
-        }
-        candidate = normalized;
-      }
-      if (
-        collection === "tasks"
-        && previous
-        && taskBaseValue
-        && gpmbWorkflowManagedTask(previous)
-        && gpmbWorkflowTaskProgressMutationIntent(taskBaseValue, candidate)
-      ) {
-        const normalized = normalizeGpmbWorkflowTaskProgressMutation(next, actor, previous, taskBaseValue, candidate);
-        if (!normalized) {
-          denied.push({ scope: collection, id, reason: "Invalid GPMB task progress update." });
-          return;
-        }
-        taskBaseValue = normalized.baseValue;
-        candidate = normalized.candidate;
-      }
       if (
         collection === "tasks"
         && previous
@@ -4694,12 +3620,6 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
         candidate = normalizeTaskProgressLifecycle(candidate);
       }
       const comparisonBaseValue = collection === "tasks" && taskBaseValue ? taskBaseValue : operation.baseValue;
-      // A lost create response may be retried with the same draft ID. Only an
-      // exact business-value match can acknowledge it; never overwrite a row.
-      if (collection === "tasks" && previous && comparisonBaseValue == null
-        && canUpsert(next, actor, collection, undefined, candidate)
-        && sameJson(withoutKeys(previous, [...taskOriginAuditFields, "updatedAt", "updatedBy", "updatedById"]),
-          withoutKeys(candidate, [...taskOriginAuditFields, "updatedAt", "updatedBy", "updatedById"]))) return;
       if (previous && !sameJson(comparisonBaseValue, serverValue)) {
         if (collection === "activityLog" && String(candidate.actorId || candidate.createdById || "") === String(actor.id || "")) {
           id = `client-activity-${crypto.randomUUID()}`;
@@ -4726,10 +3646,8 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
         const reason = collection === "tasks"
           ? !moduleIsAvailableToAccount(next, actor, "tasks")
             ? "Task module is not available to this account."
-            : gpmbWorkflowManagedTask(previous) || gpmbWorkflowManagedTask(candidate)
-              ? "Invalid GPMB task progress update."
-              : "Task update is outside account scope."
-          : collectionPermissionDeniedReason(collection);
+            : "Task update is outside account scope."
+          : "Permission denied.";
         denied.push({ scope: collection, id, reason });
         return;
       }
@@ -4748,7 +3666,6 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
         saved.updatedAt = timestamp;
       }
       values.set(id, saved);
-      if (collection === "tasks") acceptedTaskIds.add(id);
       changed += 1;
       if (collection === "calendarEvents") calendarAuditEvents.push({ action: previous ? "Cập nhật cuộc họp" : "Thêm cuộc họp", event: saved });
       if (collection === "tasks") {
@@ -4770,7 +3687,7 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
         return;
       }
       if (!canDelete(next, actor, collection, previous)) {
-        denied.push({ scope: collection, id, reason: collectionPermissionDeniedReason(collection) });
+        denied.push({ scope: collection, id, reason: "Permission denied." });
         return;
       }
       values.delete(id);
@@ -4778,8 +3695,7 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
       if (collection === "calendarEvents") calendarAuditEvents.push({ action: "Xóa cuộc họp", event: previous });
     });
     const oldOrder = records(next, collection).map(recordId).filter(Boolean);
-    const oldIds = new Set(oldOrder);
-    next[collection] = [...oldOrder.filter((id) => values.has(id)), ...Array.from(values.keys()).filter((id) => !oldIds.has(id))].map((id) => values.get(id)!);
+    next[collection] = [...oldOrder.filter((id) => values.has(id)), ...Array.from(values.keys()).filter((id) => !oldOrder.includes(id))].map((id) => values.get(id)!);
   });
 
   (patch.fields || []).forEach((field) => {
@@ -4802,7 +3718,7 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
       denied.push({ scope: "field", id: key, reason: "Permission denied." });
       return;
     }
-    next[key] = clone(candidate);
+    next[key] = key === "moduleSettings" ? normalizeModuleSettings(candidate) : clone(candidate);
     changed += 1;
   });
 
@@ -4815,17 +3731,11 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
   const gpmbTaskLinks = synchronizeGpmbWorkflowTaskLinks(next, actor);
   changed += gpmbTaskLinks.updatedTaskIds.length + gpmbTaskLinks.deletedTaskIds.length;
 
-  const gpmbCaseLinks = synchronizeGpmbCaseWorkflowLinks(next, actor);
-  changed += gpmbCaseLinks.updatedCaseIds.length + gpmbCaseLinks.deletedCaseIds.length;
-
   // GPMB is a server-owned state machine. A task is generated only when the
   // preceding task has both been completed and passed its completion review.
   const gpmbAdvance = advanceGpmbWorkflows(next, actor);
   changed += gpmbAdvance.taskIds.length + gpmbAdvance.workflowIds.length + gpmbAdvance.notificationIds.length;
   serverNotificationIds.push(...gpmbAdvance.notificationIds);
-
-  const recurrenceAdvance = advanceRecurringTaskCommands(next, actor, acceptedTaskIds);
-  changed += recurrenceAdvance.taskIds.length + recurrenceAdvance.activityIds.length;
 
   const recurrenceCleanup = cleanupStoppedRecurringTaskInstances(next);
   changed += recurrenceCleanup.deletedTaskIds.length + recurrenceCleanup.deletedNotificationIds.length;
@@ -4839,13 +3749,11 @@ function applyPatch(current: JsonRecord, actor: JsonRecord, patch: StatePatch): 
     denied,
     changed,
     serverNotificationIds,
-    serverGeneratedTaskIds: [...gpmbAdvance.taskIds, ...recurrenceAdvance.taskIds],
+    serverGeneratedTaskIds: gpmbAdvance.taskIds,
     serverUpdatedGpmbWorkflowIds: gpmbAdvance.workflowIds,
-    serverUpdatedGpmbCaseIds: gpmbCaseLinks.updatedCaseIds,
-    serverDeletedGpmbCaseIds: gpmbCaseLinks.deletedCaseIds,
     serverDeletedTaskIds: recurrenceCleanup.deletedTaskIds,
     serverDeletedNotificationIds: recurrenceCleanup.deletedNotificationIds,
-    serverCleanupActivityIds: [...recurrenceCleanup.activityIds, ...recurrenceAdvance.activityIds],
+    serverCleanupActivityIds: recurrenceCleanup.activityIds,
   };
 }
 
@@ -4912,7 +3820,7 @@ async function loginActivityRows(
     month_start_at: monthStart,
   });
   if (error) throw error;
-  return (Array.isArray(data) ? data : []).filter(isRecord)
+  return (data || [])
     .map((row) => ({
       accountId: String(row.account_id || ""),
       period: String(row.period || ""),
@@ -4963,7 +3871,7 @@ async function dailyLoginVisitRows(historyStart: string): Promise<{ rows: DailyL
   }
   return {
     available: true,
-    rows: (Array.isArray(data) ? data : []).filter(isRecord)
+    rows: (data || [])
       .map((row) => ({
         accountId: String(row.account_id || ""),
         period: String(row.visit_date || ""),
@@ -5040,7 +3948,6 @@ async function accountUsageHistorySummary(current: StateSnapshot): Promise<Recor
   const historyStart = monthStartIsoForKey(historyStartMonth);
   const activeAccounts = records(current.state, "accounts").filter((account) => recordId(account) && !Boolean(account.disabled));
   const accountsById = new Map(activeAccounts.map((account) => [recordId(account), account]));
-  const departmentByAccount = new Map(activeAccounts.map((account) => [recordId(account), accountDepartmentId(current.state, account) || "unassigned"]));
   const dayStart = vietnamDayStartIso(now);
   const weekStart = vietnamWeekStartIso(now);
   const monthStart = vietnamMonthStartIso(now);
@@ -5055,7 +3962,7 @@ async function accountUsageHistorySummary(current: StateSnapshot): Promise<Recor
 
   const totalByDepartment = new Map<string, number>();
   activeAccounts.forEach((account) => {
-    const departmentId = departmentByAccount.get(recordId(account)) || "unassigned";
+    const departmentId = accountDepartmentId(current.state, account) || "unassigned";
     totalByDepartment.set(departmentId, (totalByDepartment.get(departmentId) || 0) + 1);
   });
 
@@ -5074,7 +3981,7 @@ async function accountUsageHistorySummary(current: StateSnapshot): Promise<Recor
     if (row.activeMonth) monthLoggedInAccounts.add(row.accountId);
     const account = accountsById.get(row.accountId);
     if (!account) return;
-    const departmentId = departmentByAccount.get(row.accountId) || "unassigned";
+    const departmentId = accountDepartmentId(current.state, account) || "unassigned";
     const periodActivity = monthlyActivity.get(row.period) || {
       accountIds: new Set<string>(),
       loginCount: 0,
@@ -5097,7 +4004,7 @@ async function accountUsageHistorySummary(current: StateSnapshot): Promise<Recor
   dailyVisitRows.forEach((row) => {
     const account = accountsById.get(row.accountId);
     if (!account) return;
-    const departmentId = departmentByAccount.get(row.accountId) || "unassigned";
+    const departmentId = accountDepartmentId(current.state, account) || "unassigned";
     const periodActivity = dailyActivity.get(row.period) || {
       accountIds: new Set<string>(),
       visitCount: 0,
@@ -5117,7 +4024,7 @@ async function accountUsageHistorySummary(current: StateSnapshot): Promise<Recor
     activeAccounts.forEach((account) => {
       const accountId = recordId(account);
       if (loggedInSince.has(accountId)) return;
-      const departmentId = departmentByAccount.get(accountId) || "unassigned";
+      const departmentId = accountDepartmentId(current.state, account) || "unassigned";
       const accounts = groups.get(departmentId) || [];
       accounts.push({
         accountId,
@@ -5214,7 +4121,7 @@ async function accountUsageHistorySummary(current: StateSnapshot): Promise<Recor
 function projectionRecordRows(recordsToSave: JsonRecord[], revision: number): JsonRecord[] {
   const updatedAt = new Date().toISOString();
   return recordsToSave
-    .map((record): JsonRecord | null => {
+    .map((record) => {
       const id = recordId(record);
       return id
         ? { id, version: Math.max(1, revision), data: clone(record), updated_at: updatedAt }
@@ -5225,7 +4132,7 @@ function projectionRecordRows(recordsToSave: JsonRecord[], revision: number): Js
 
 function evaluationProjectionRows(state: JsonRecord, revision: number): JsonRecord[] {
   const updatedAt = new Date().toISOString();
-  const add = (prefix: string, evaluation: JsonRecord): JsonRecord | null => {
+  const add = (prefix: string, evaluation: JsonRecord) => {
     const id = recordId(evaluation);
     return id
       ? { id: `${prefix}:${id}`, version: Math.max(1, revision), data: clone(evaluation), updated_at: updatedAt }
@@ -5261,7 +4168,7 @@ function kpiCatalogProjectionRows(state: JsonRecord, revision: number): JsonReco
     updated_at: updatedAt,
   }));
   const projectRows = records(state, "projectCatalog")
-    .map((project): JsonRecord | null => {
+    .map((project) => {
       const id = recordId(project);
       return id
         ? { id: `project:${id}`, version: Math.max(1, revision), data: clone(project), updated_at: updatedAt }
@@ -5274,7 +4181,7 @@ function kpiCatalogProjectionRows(state: JsonRecord, revision: number): JsonReco
 async function upsertProjectionRows(table: RecordProjectionTable, rows: JsonRecord[]): Promise<void> {
   for (let index = 0; index < rows.length; index += projectionBatchSize) {
     const { error } = await admin
-      .from(await projectionTableName(table))
+      .from(table)
       .upsert(rows.slice(index, index + projectionBatchSize), { onConflict: "id" });
     if (error) throw error;
   }
@@ -5284,7 +4191,7 @@ async function deleteProjectionRows(table: RecordProjectionTable, ids: string[])
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   for (let index = 0; index < uniqueIds.length; index += projectionBatchSize) {
     const { error } = await admin
-      .from(await projectionTableName(table))
+      .from(table)
       .delete()
       .in("id", uniqueIds.slice(index, index + projectionBatchSize));
     if (error) throw error;
@@ -5309,50 +4216,11 @@ async function updateRecordProjectionMarker(revision: number): Promise<void> {
   if (error) throw error;
 }
 
-function serverActivitiesForProjection(state: JsonRecord): JsonRecord[] {
-  const activities = records(state, "activityLog").filter((item) => recordId(item).startsWith("server-sync-"));
-  return [...activities.filter((item) => !recordId(item).startsWith("server-sync-calendar-")).slice(-1),
-    ...activities.filter((item) => recordId(item).startsWith("server-sync-calendar-")).slice(-20)];
-}
-
-let taskProjectionBatchReady = false;
-let taskProjectionBatchUnavailableUntil = 0;
-async function projectTaskSideEffects(state: JsonRecord, patch: StatePatch, revision: number): Promise<boolean> {
-  if (!patch.collections?.tasks || (patch.fields || []).length
-    || Object.keys(patch.collections).some((name) => !["tasks", "notifications", "activityLog"].includes(name))
-    || (!taskProjectionBatchReady && performance.now() < taskProjectionBatchUnavailableUntil)) return false;
-  const rowsFor = (name: "notifications" | "activityLog") => {
-    const source = recordMap(state, name);
-    return projectionRecordRows([...new Set((patch.collections?.[name]?.upserts || []).map((item) => String(item.id || "")).filter(Boolean))]
-      .map((id) => source.get(id)).filter((item): item is JsonRecord => Boolean(item)), revision);
-  };
-  const params = { p_revision: revision, p_notifications: rowsFor("notifications"),
-    p_notification_deletes: [...new Set((patch.collections.notifications?.deletes || []).map((item) => String(item.id || "")).filter(Boolean))],
-    p_activities: rowsFor("activityLog"),
-    p_activity_deletes: [...new Set((patch.collections.activityLog?.deletes || []).map((item) => String(item.id || "")).filter(Boolean))],
-    p_server_activities: projectionRecordRows(serverActivitiesForProjection(state), revision) };
-  if (Object.values(params).some((value) => Array.isArray(value) && value.length > projectionBatchSize)
-    || new TextEncoder().encode(JSON.stringify(params)).length > 1_500_000) return false;
-  const { data, error } = await admin.rpc("kpi_project_task_side_effects", params);
-  if (error) {
-    if (!taskProjectionBatchReady && ["42883", "PGRST202"].includes(String(error.code))) {
-      taskProjectionBatchUnavailableUntil = performance.now() + 30_000; return false;
-    }
-    throw error;
-  }
-  if (data !== true) throw new Error("Task projection batch was not acknowledged.");
-  taskProjectionBatchReady = true;
-  return true;
-}
-
 async function syncRecordProjectionForPatch(state: JsonRecord, patch: StatePatch, revision: number): Promise<void> {
   const changedCollections = patch.collections || {};
-  const transactionalTasks = await transactionalTaskStorage();
-  if (transactionalTasks && await projectTaskSideEffects(state, patch, revision)) return;
-  for (const collection of ["people", "tasks", "gpmbWorkflows", "gpmbCases", "publicInvestmentAppraisals", "publicInvestmentProjects", "evaluations", "notifications", "activityLog"] as CollectionName[]) {
+  for (const collection of ["people", "tasks", "gpmbWorkflows", "evaluations", "notifications", "activityLog"] as CollectionName[]) {
     const changes = changedCollections[collection];
     if (!changes) continue;
-    if (collection === "tasks" && transactionalTasks) continue;
     const table = projectionTableByCollection[collection];
     if (!table) continue;
     const ids = [...new Set((changes.upserts || []).map((entry) => String(entry.id || "")).filter(Boolean))];
@@ -5381,7 +4249,7 @@ async function syncRecordProjectionForPatch(state: JsonRecord, patch: StatePatch
     const rows = ids
       .map((id) => source.get(id))
       .filter((record): record is JsonRecord => Boolean(record))
-      .map((record): JsonRecord | null => {
+      .map((record) => {
         const row = evaluationProjectionRows({ evaluations: [], departmentEvaluations: [record] }, revision)[0];
         return row;
       })
@@ -5396,7 +4264,7 @@ async function syncRecordProjectionForPatch(state: JsonRecord, patch: StatePatch
     const rows = (projectChanges.upserts || [])
       .map((entry) => source.get(String(entry.id || "")))
       .filter((record): record is JsonRecord => Boolean(record))
-      .map((record): JsonRecord | null => {
+      .map((record) => {
         const id = recordId(record);
         return id ? { id: `project:${id}`, version: Math.max(1, revision), data: clone(record), updated_at: new Date().toISOString() } : null;
       })
@@ -5417,19 +4285,22 @@ async function syncRecordProjectionForPatch(state: JsonRecord, patch: StatePatch
 
   // Keep server-owned sync and calendar audit entries queryable without
   // rewriting the full activity history on each command.
-  const activityRows = serverActivitiesForProjection(state);
+  const serverActivities = records(state, "activityLog")
+    .filter((item) => recordId(item).startsWith("server-sync-"));
+  const latestServerActivity = serverActivities.filter((item) => !recordId(item).startsWith("server-sync-calendar-")).slice(-1);
+  const recentCalendarActivities = serverActivities.filter((item) => recordId(item).startsWith("server-sync-calendar-")).slice(-20);
+  const activityRows = [...latestServerActivity, ...recentCalendarActivities];
   if (activityRows.length) await upsertProjectionRows("activity_log", projectionRecordRows(activityRows, revision));
   await updateRecordProjectionMarker(revision);
 }
 
-async function cleanupStoppedRecurringTasksWithRetry(wire = false): Promise<StateSnapshot> {
+async function cleanupStoppedRecurringTasksWithRetry(): Promise<StateSnapshot> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const current = await snapshot(true, wire);
-    if (current.sourceMode === "record-primary") return current;
+    const current = await snapshot();
     if (current.revision <= 0) return current;
     const cleanup = cleanupStoppedRecurringTaskInstances(current.state);
     if (!cleanup.deletedTaskIds.length) return current;
-    const { data, error } = await commitSharedState({
+    const { data, error } = await admin.rpc("kpi_update_shared_state", {
       expected_revision: current.revision,
       next_state: cleanup.state,
     });
@@ -5462,66 +4333,16 @@ async function cleanupStoppedRecurringTasksWithRetry(wire = false): Promise<Stat
   throw new Error("Concurrent recurring-task cleanup limit reached.");
 }
 
-type FullStateReadFlight = {
-  revision: number;
-  users: number;
-  accepting: boolean;
-  pending: Promise<StateSnapshot>;
-  release: (() => void) | null;
-};
-let fullStateReadFlight: FullStateReadFlight | null = null;
-async function readSharedState(metadata: StateSnapshot | null): Promise<{ current: StateSnapshot; release: () => void }> {
-  if (metadata?.sourceMode !== "record-primary") {
-    return { current: await cleanupStoppedRecurringTasksWithRetry(), release: () => {} };
-  }
-  let flight = fullStateReadFlight;
-  if (!flight?.accepting || flight.revision !== metadata.revision || flight.users >= 4) {
-    const created = { revision: metadata.revision, users: 0, accepting: true, release: null } as FullStateReadFlight;
-    created.pending = (async () => {
-      try {
-        created.release = await acquireTaskRequest(true);
-        if (!created.release) throw Object.assign(new Error("Task read queue is busy."), { code: "KPB02" });
-        return await cleanupStoppedRecurringTasksWithRetry(true);
-      } finally {
-        created.accepting = false;
-        if (fullStateReadFlight === created) fullStateReadFlight = null;
-      }
-    })();
-    fullStateReadFlight = flight = created;
-  }
-  flight.users++;
-  const joined = flight;
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    joined.users--;
-    if (!joined.accepting && joined.users === 0) {
-      const permit = joined.release;
-      joined.release = null;
-      permit?.();
-    }
-  };
-  try { return { current: await joined.pending, release }; }
-  catch (error) { release(); throw error; }
-}
-
 async function syncAllRecordProjections(state: JsonRecord, revision: number): Promise<void> {
-  const transactionalTasks = await transactionalTaskStorage();
   await upsertProjectionRows("people", projectionRecordRows(records(state, "people"), revision));
-  if (!transactionalTasks) await upsertProjectionRows("tasks", projectionRecordRows(records(state, "tasks"), revision));
+  await upsertProjectionRows("tasks", projectionRecordRows(records(state, "tasks"), revision));
   await upsertProjectionRows("gpmb_workflows", projectionRecordRows(records(state, "gpmbWorkflows"), revision));
-  await upsertProjectionRows("gpmb_cases", projectionRecordRows(records(state, "gpmbCases"), revision));
-  await upsertProjectionRows("public_investment_appraisals", projectionRecordRows(records(state, "publicInvestmentAppraisals"), revision));
-  await upsertProjectionRows("public_investment_projects", projectionRecordRows(records(state, "publicInvestmentProjects"), revision));
   await upsertProjectionRows("evaluations", evaluationProjectionRows(state, revision));
   await upsertProjectionRows("kpi_catalog", kpiCatalogProjectionRows(state, revision));
   await upsertProjectionRows("notifications", projectionRecordRows(records(state, "notifications"), revision));
   await upsertProjectionRows("activity_log", projectionRecordRows(records(state, "activityLog"), revision));
-  if (!transactionalTasks) {
-    const reports = records(state, "tasks").flatMap((task) => taskProgressProjectionRows(task, revision));
-    await upsertProjectionRows("task_progress_reports", reports);
-  }
+  const reports = records(state, "tasks").flatMap((task) => taskProgressProjectionRows(task, revision));
+  await upsertProjectionRows("task_progress_reports", reports);
   await updateRecordProjectionMarker(revision);
 }
 
@@ -5530,228 +4351,96 @@ async function requireSession(request: Request, current: StateSnapshot): Promise
   return accountId || json(request, { error: "Authentication required." }, 401);
 }
 
-async function readTaskCommandReceipt(actorId: string, commandId: string) {
-  return taskCommandReceiptResult(await admin.from("kpi_task_command_receipts")
-    .select("task_id, command_name, request_hash").eq("actor_id", actorId).eq("command_id", commandId).maybeSingle());
-}
-
-async function updateWithRetry(actorId: string, patch: StatePatch, command?: TaskCommandCommit, sessionHash = "", allowCold = false): Promise<{ snapshot: StateSnapshot; before?: StateSnapshot; denied: DeniedMutation[]; changed: number; idempotent?: boolean; committedRevision?: number }> {
+async function updateWithRetry(actorId: string, patch: StatePatch): Promise<{ snapshot: StateSnapshot; denied: DeniedMutation[]; changed: number }> {
   let lastDenied: DeniedMutation[] = [];
-  let requireComplete = false;
-  let requireMetadata = false;
-  let retryBaseline: StateSnapshot | undefined;
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const creatingTask = command?.creating ? patch.collections?.tasks?.upserts?.[0]?.value : null;
-    const compactCreate = command?.creating && !requireMetadata && ordinaryDependencyTask(creatingTask || undefined)
-      && (!creatingTask?.dependencyIds || (Array.isArray(creatingTask.dependencyIds) && !creatingTask.dependencyIds.length))
-      && Array.isArray(creatingTask?.progressReports) && Array.isArray(creatingTask?.attachments);
-    const current = (command && !requireComplete ? await commandSnapshot(command.taskId, retryBaseline,
-      command.command === "update-progress" && !requireMetadata && allowCold,
-      command.command === "update-progress" && !requireMetadata && allowCold && command.compactResponse === true, Boolean(compactCreate)) : null) || await snapshot();
-    if (command?.creating && !current.coldProjected && current.partialTaskIds && !requireMetadata && !requireComplete
-      && Array.isArray(creatingTask?.progressReports) && Array.isArray(creatingTask?.attachments)) {
-      current.state = guardTaskColdMetadata(current.state, command.taskId, true);
-      current.coldProjected = true;
+    const current = await snapshot();
+    if (current.revision <= 0) throw new SharedStateUninitializedError("Central data is not initialized.");
+    if (patchRemovesUnsafeAmountOfData(current.state, patch)) {
+      throw new UnsafeBulkDeletionError("Unsafe bulk deletion was blocked.");
     }
-    try {
-      retryBaseline = current.partialTaskIds ? current : undefined;
-      if (current.revision <= 0) throw new SharedStateUninitializedError("Central data is not initialized.");
-      if (patchRemovesUnsafeAmountOfData(current.state, patch)) {
-        throw new UnsafeBulkDeletionError("Unsafe bulk deletion was blocked.");
-      }
-      const actor = accountForId(current.state, actorId);
-      if (!actor || Boolean(actor.disabled)) throw new AuthenticationRequiredError("Authentication required.");
-      if (command) {
-        const currentTask = records(current.state, "tasks").find((task) => recordId(task) === command.taskId);
-        if (!moduleIsAvailableToAccount(current.state, actor, "tasks")
-          || (!command.creating && !currentTask) || (currentTask && !taskIsVisibleToAccount(current.state, actor, currentTask))) {
-          return { snapshot: current, denied: [{ scope: "tasks", id: command.taskId, reason: "Task update is outside account scope." }], changed: 0 };
-        }
-        // A new ID has no body to replay here. SQL checks its durable receipt
-        // atomically with insertion, including concurrent same-ID creation.
-        const receiptVersionUnchanged = command.receiptCheckedTaskVersion !== undefined
-          && current.taskVersions?.[command.taskId] === command.receiptCheckedTaskVersion;
-        if ((!command.creating || currentTask) && !receiptVersionUnchanged) {
-          const lookup = await readTaskCommandReceipt(actorId, command.commandId);
-          if (!lookup.available) throw new Error("Task command receipt schema became unavailable.");
-          if (lookup.receipt) {
-            assertTaskCommandReceipt(lookup.receipt, command);
-            return { snapshot: command.compactResponse ? current : await snapshot(), denied: [], changed: 0, idempotent: true };
-          }
-        }
-        if (command.expectedTaskVersion !== undefined && current.taskVersions?.[command.taskId] !== command.expectedTaskVersion) {
-          return { snapshot: current, denied: [{ scope: "tasks", id: command.taskId, reason: "Record changed by another user." }], changed: 0 };
-        }
-      }
-      const executePatch = () => command && (current.createArrayProjection || command.command === "update-progress") && current.partialTaskIds
-        ? runTaskDependencyRules(current.state, (state) => applyPatch(state, actor, patch), command.taskId)
-        : { result: applyPatch(current.state, actor, patch), isolated: false };
-      let execution = executePatch();
-      if (current.appendProjected && !execution.isolated) throw new TaskMetadataRequired("Complete roots are required for unscoped Task rules.");
-      if (current.createArrayProjection && !execution.isolated) throw new TaskMetadataRequired("Complete arrays are required for unscoped creation rules.");
-      let result = execution.result;
-      if (current.partialTaskIds && !current.coldProjected) {
-        const oldTasks = new Map(records(current.state, "tasks").map((task) => [recordId(task), task]));
-        const changedPartialIds = records(result.state, "tasks").filter((task) => current.partialTaskIds!.has(recordId(task))
-          && !sameJson(oldTasks.get(recordId(task)), task)).map(recordId);
-        const incompleteNewTask = records(result.state, "tasks").some((task) => !oldTasks.has(recordId(task))
-          && (!Object.hasOwn(task, "progressReports") || !Object.hasOwn(task, "attachments")));
-        if (incompleteNewTask || changedPartialIds.length > 200) { requireComplete = true; continue; }
-        if (changedPartialIds.length) {
-          const hydrated = await admin.rpc("kpi_task_page_records", { p_ids: changedPartialIds, p_revision: current.revision });
-          if (hydrated.error) throw hydrated.error;
-          const row = Array.isArray(hydrated.data) ? hydrated.data[0] : null;
-          if (!row) continue;
-          if (Number(row.revision) !== current.revision || !Array.isArray(row.tasks)
-            || row.tasks.length !== changedPartialIds.length || new Set(row.tasks.map(recordId)).size !== changedPartialIds.length
-            || row.tasks.some((task: JsonRecord) => !changedPartialIds.includes(recordId(task)))) throw new Error("Invalid hydrated task rows.");
-          const byId = new Map((row.tasks as JsonRecord[]).map((task) => [recordId(task), task]));
-          if (row.tasks.some((task: JsonRecord) => !sameJson(withoutKeys(task, ["progressReports", "attachments"]),
-            oldTasks.get(recordId(task))))) throw new Error("Hydrated task metadata changed.");
-          current.state.tasks = records(current.state, "tasks").map((task) => byId.get(recordId(task)) || task);
-          changedPartialIds.forEach((id) => current.partialTaskIds!.delete(id));
-          execution = executePatch();
-          result = execution.result;
-          // If hydration exposes another dependency, use the existing complete path.
-          const hydratedBefore = new Map(records(current.state, "tasks").map((task) => [recordId(task), task]));
-          if (records(result.state, "tasks").some((task) => current.partialTaskIds!.has(recordId(task))
-            && !sameJson(hydratedBefore.get(recordId(task)), task))) { requireComplete = true; continue; }
-        }
-      }
-      lastDenied = result.denied;
-      if (command && lastDenied.some((denied) => denied.scope === "tasks" && denied.id === command.taskId)) {
-        return { snapshot: current, denied: lastDenied, changed: 0 };
-      }
-      const departmentStopEffects = stopRecurringTasksForDepartmentChanges(current.state, result.state, actor);
-      if (current.coldProjected) {
-        // All business reads stay guarded. Only delta packing/SQL transport follows;
-        // dependency evidence is guarded again inside the gateway.
-        const visible = taskVisibilityFilter(result.state, actor);
-        records(result.state, "tasks").forEach(visible);
-        current.state = unwrapTaskColdMetadata(current.state, true);
-        result.state = unwrapTaskColdMetadata(result.state, true);
-      }
-      result.changed += departmentStopEffects.taskIds.length + departmentStopEffects.activityIds.length;
-      if (!result.changed) return { snapshot: current, denied: lastDenied, changed: 0 };
-      await secureMutatedAccountCredentials(result.state, patch);
-      let taskVersion = 0;
-      if (command?.creating) {
-        taskVersion = 0;
-      } else if (command && current.partialTaskIds) {
-        taskVersion = Number(current.taskVersions?.[command.taskId]);
-      } else if (command) {
-        const stored = await admin.from("tasks").select("row_version, data").eq("id", command.taskId).maybeSingle();
-        if (stored.error) throw stored.error;
-        if (!stored.data || !sameJson(stored.data.data, records(current.state, "tasks").find((task) => recordId(task) === command.taskId))) {
-          await new Promise((resolve) => setTimeout(resolve, 40 * (attempt + 1)));
-          continue;
-        }
-        taskVersion = Number(stored.data.row_version);
-      }
-      const { data, error } = command
-        ? await taskRecords.commitTaskCommand({
-          p_expected_revision: current.revision, p_expected_task_version: taskVersion,
-          p_task_id: command.taskId, p_actor_id: actorId, p_session_hash: command.sessionHash,
-          p_command_id: command.commandId, p_command_name: command.command, p_request_hash: command.requestHash,
-          p_next_state: result.state,
-        }, current.state, current.partialTaskIds, execution.isolated ? { versions: current.taskVersions, sourceMode: current.sourceMode,
-          reads: "reads" in execution ? execution.reads : undefined, cold: current.coldProjected, append: current.appendProjected } : undefined, current.arrayBaseHashes, current.createArrayProjection)
-        : await commitSharedState({ expected_revision: current.revision, next_state: result.state }, actorId, sessionHash);
-      if (error?.code === "KPA01") throw new AuthenticationRequiredError("Authentication required.");
-      if (error?.code === "KPC01") throw new TaskCommandConflictError(error.message);
-      if (error) throw error;
-      if (Array.isArray(data) && data.length) {
-        if (command && data[0].replayed) return { snapshot: command.compactResponse ? current : await snapshot(), denied: [], changed: 0, idempotent: true };
-        const updated = data[0] as { next_revision: number; next_updated_at: string; rebased?: boolean };
-        const authoritative = updated.rebased && !command?.compactResponse ? await snapshot(false) : null;
-        const nextSnapshot = {
-          snapshot: authoritative || { revision: Number(updated.next_revision), updatedAt: String(updated.next_updated_at || ""), state: result.state,
-            ...(current.partialTaskIds ? { partialTaskIds: current.partialTaskIds } : {}) },
-          before: authoritative ? undefined : current,
-          committedRevision: Number(updated.next_revision),
-          denied: lastDenied,
-          changed: result.changed,
+    const actor = accountForId(current.state, actorId);
+    if (!actor) throw new Error("Authentication required.");
+    const result = applyPatch(current.state, actor, patch);
+    lastDenied = result.denied;
+    const departmentStopEffects = stopRecurringTasksForDepartmentChanges(current.state, result.state, actor);
+    result.changed += departmentStopEffects.taskIds.length + departmentStopEffects.activityIds.length;
+    if (!result.changed) return { snapshot: current, denied: lastDenied, changed: 0 };
+    await secureMutatedAccountCredentials(result.state, patch);
+    const { data, error } = await admin.rpc("kpi_update_shared_state", {
+      expected_revision: current.revision,
+      next_state: result.state,
+    });
+    if (error) throw error;
+    if (Array.isArray(data) && data.length) {
+      const updated = data[0] as { next_revision: number; next_updated_at: string };
+      const nextSnapshot = {
+        snapshot: { revision: Number(updated.next_revision), updatedAt: String(updated.next_updated_at || ""), state: result.state },
+        denied: lastDenied,
+        changed: result.changed,
+      };
+      // The protected snapshot remains the compatibility source during the
+      // staged migration.  A projection issue must not roll back an already
+      // committed authorised command; the next command or deploy can repair it.
+      try {
+        const projectionPatch: StatePatch = {
+          ...patch,
+          collections: {
+            ...patch.collections,
+            ...(result.serverNotificationIds.length || result.serverDeletedNotificationIds.length ? {
+              notifications: {
+                upserts: [
+                  ...(patch.collections?.notifications?.upserts || []),
+                  ...result.serverNotificationIds.map((id) => ({ id })),
+                ],
+                deletes: [
+                  ...(patch.collections?.notifications?.deletes || []),
+                  ...result.serverDeletedNotificationIds.map((id) => ({ id })),
+                ],
+              },
+            } : {}),
+            ...(result.serverGeneratedTaskIds.length || departmentStopEffects.taskIds.length || result.serverDeletedTaskIds.length ? {
+              tasks: {
+                upserts: [
+                  ...(patch.collections?.tasks?.upserts || []),
+                  ...[...new Set([...result.serverGeneratedTaskIds, ...departmentStopEffects.taskIds])].map((id) => ({ id })),
+                ],
+                deletes: [
+                  ...(patch.collections?.tasks?.deletes || []),
+                  ...result.serverDeletedTaskIds.map((id) => ({ id })),
+                ],
+              },
+            } : {}),
+            ...(departmentStopEffects.activityIds.length || result.serverCleanupActivityIds.length ? {
+              activityLog: {
+                upserts: [
+                  ...(patch.collections?.activityLog?.upserts || []),
+                  ...departmentStopEffects.activityIds.map((id) => ({ id })),
+                  ...result.serverCleanupActivityIds.map((id) => ({ id })),
+                ],
+                deletes: patch.collections?.activityLog?.deletes || [],
+              },
+            } : {}),
+            ...(result.serverUpdatedGpmbWorkflowIds.length ? {
+              gpmbWorkflows: {
+                upserts: [
+                  ...(patch.collections?.gpmbWorkflows?.upserts || []),
+                  ...result.serverUpdatedGpmbWorkflowIds.map((id) => ({ id })),
+                ],
+                deletes: patch.collections?.gpmbWorkflows?.deletes || [],
+              },
+            } : {}),
+          },
         };
-        // The protected snapshot remains the compatibility source during the
-        // staged migration.  A projection issue must not roll back an already
-        // committed authorised command; the next command or deploy can repair it.
-        try {
-          const projectionPatch: StatePatch = {
-            ...patch,
-            collections: {
-              ...patch.collections,
-              ...(result.serverNotificationIds.length || result.serverDeletedNotificationIds.length ? {
-                notifications: {
-                  upserts: [
-                    ...(patch.collections?.notifications?.upserts || []),
-                    ...result.serverNotificationIds.map((id) => ({ id })),
-                  ],
-                  deletes: [
-                    ...(patch.collections?.notifications?.deletes || []),
-                    ...result.serverDeletedNotificationIds.map((id) => ({ id })),
-                  ],
-                },
-              } : {}),
-              ...(result.serverGeneratedTaskIds.length || departmentStopEffects.taskIds.length || result.serverDeletedTaskIds.length ? {
-                tasks: {
-                  upserts: [
-                    ...(patch.collections?.tasks?.upserts || []),
-                    ...[...new Set([...result.serverGeneratedTaskIds, ...departmentStopEffects.taskIds])].map((id) => ({ id })),
-                  ],
-                  deletes: [
-                    ...(patch.collections?.tasks?.deletes || []),
-                    ...result.serverDeletedTaskIds.map((id) => ({ id })),
-                  ],
-                },
-              } : {}),
-              ...(departmentStopEffects.activityIds.length || result.serverCleanupActivityIds.length ? {
-                activityLog: {
-                  upserts: [
-                    ...(patch.collections?.activityLog?.upserts || []),
-                    ...departmentStopEffects.activityIds.map((id) => ({ id })),
-                    ...result.serverCleanupActivityIds.map((id) => ({ id })),
-                  ],
-                  deletes: patch.collections?.activityLog?.deletes || [],
-                },
-              } : {}),
-              ...(result.serverUpdatedGpmbWorkflowIds.length ? {
-                gpmbWorkflows: {
-                  upserts: [
-                    ...(patch.collections?.gpmbWorkflows?.upserts || []),
-                    ...result.serverUpdatedGpmbWorkflowIds.map((id) => ({ id })),
-                  ],
-                  deletes: patch.collections?.gpmbWorkflows?.deletes || [],
-                },
-              } : {}),
-              ...(result.serverUpdatedGpmbCaseIds.length || result.serverDeletedGpmbCaseIds.length ? {
-                gpmbCases: {
-                  upserts: [
-                    ...(patch.collections?.gpmbCases?.upserts || []),
-                    ...result.serverUpdatedGpmbCaseIds.map((id) => ({ id })),
-                  ],
-                  deletes: [
-                    ...(patch.collections?.gpmbCases?.deletes || []),
-                    ...result.serverDeletedGpmbCaseIds.map((id) => ({ id })),
-                  ],
-                },
-              } : {}),
-            },
-          };
-          await syncRecordProjectionForPatch(nextSnapshot.snapshot.state, projectionPatch, nextSnapshot.snapshot.revision);
-        } catch (projectionError) {
-          console.error("Unable to mirror an authorised record command.", projectionError);
-        }
-        return nextSnapshot;
+        await syncRecordProjectionForPatch(result.state, projectionPatch, nextSnapshot.snapshot.revision);
+      } catch (projectionError) {
+        console.error("Unable to mirror an authorised record command.", projectionError);
       }
-      if (attempt < 7) {
-        const delay = command ? taskCommandRetryDelay(attempt) : Math.min(900, 60 * 2 ** attempt) + Math.round(Math.random() * 120);
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-    } catch (error) {
-      if (error instanceof TaskMetadataRequired && current.coldProjected && !requireMetadata) {
-        requireMetadata = true; retryBaseline = undefined; attempt -= 1; continue;
-      }
-      throw error;
+      return nextSnapshot;
+    }
+    if (attempt < 7) {
+      const delay = Math.min(900, 60 * 2 ** attempt) + Math.round(Math.random() * 120);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
   throw new Error("Concurrent update limit reached.");
@@ -5767,7 +4456,7 @@ async function changeOwnAccountPasswordWithRetry(actorId: string, currentPasswor
     const nextAccount = accountForId(nextState, actorId);
     if (!nextAccount) throw new Error("Authentication required.");
     await setAccountPasswordCredential(nextAccount, newPassword);
-    const { data, error } = await commitSharedState({
+    const { data, error } = await admin.rpc("kpi_update_shared_state", {
       expected_revision: current.revision,
       next_state: nextState,
     });
@@ -5823,9 +4512,8 @@ function migrateTaskCategoriesForCatalogChange(state: JsonRecord, actor: JsonRec
     const currentCategory = String(task.category || "").trim();
     const oldIndex = oldRole.criteria.findIndex((criterion) => taskCategoryCatalogKey(Array.isArray(criterion) ? criterion[0] : "") === taskCategoryCatalogKey(currentCategory));
     if (oldIndex < 0) return task;
-    const nextCriteria = Array.isArray(nextRole.criteria) ? nextRole.criteria : [];
-    if (nextCriteria.some((criterion) => String(Array.isArray(criterion) ? criterion[0] || "" : "").trim() === currentCategory)) return task;
-    const category = String(Array.isArray(nextCriteria[oldIndex]) ? nextCriteria[oldIndex][0] || "" : "").trim();
+    if ((nextRole.criteria || []).some((criterion) => String(Array.isArray(criterion) ? criterion[0] || "" : "").trim() === currentCategory)) return task;
+    const category = String(Array.isArray(nextRole.criteria?.[oldIndex]) ? nextRole.criteria[oldIndex][0] || "" : "").trim();
     if (!category || category === currentCategory) return task;
     changed += 1;
     return stampTaskAudit(state, task, {
@@ -5855,7 +4543,7 @@ function addKpiCatalogServerActivity(state: JsonRecord, actor: JsonRecord, categ
   state.activityLog = activityLog.slice(-5000);
 }
 
-async function updateKpiCatalogWithRetry(actorId: string, requestedCatalog: KpiCatalogUpdate, sessionHash = ""): Promise<StateSnapshot> {
+async function updateKpiCatalogWithRetry(actorId: string, requestedCatalog: KpiCatalogUpdate): Promise<StateSnapshot> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const current = await snapshot();
     if (current.revision <= 0) throw new SharedStateUninitializedError("Central data is not initialized.");
@@ -5889,10 +4577,10 @@ async function updateKpiCatalogWithRetry(actorId: string, requestedCatalog: KpiC
     migrateKpiCatalogHistoryForUpdate(nextState, previousCatalog, requestedCatalog);
     const categoryChanges = migrateTaskCategoriesForCatalogChange(nextState, actor, previousCatalog.roles, requestedCatalog.roles);
     addKpiCatalogServerActivity(nextState, actor, categoryChanges);
-    const { data, error } = await commitSharedState({
+    const { data, error } = await admin.rpc("kpi_update_shared_state", {
       expected_revision: current.revision,
       next_state: nextState,
-    }, actorId, sessionHash);
+    });
     if (error) throw error;
     if (Array.isArray(data) && data.length) {
       const updated = data[0] as { next_revision: number; next_updated_at: string };
@@ -5961,7 +4649,7 @@ function taskHasCollaborator(state: JsonRecord, task: JsonRecord, personId: stri
 function recurringTaskSourceForHandover(state: JsonRecord, task: JsonRecord, personId: string): boolean {
   if (String(task.recurrenceSourceId || "").trim()) return false;
   if (String(task.recurrenceStoppedAt || "")) return false;
-  if (retiredLegacyTask(task)) return false;
+  if (assignedTask(task)) return false;
   if (taskOwnerForHandover(state, task) !== personId) return false;
   const recurrence = String(task.recurrence || task.periodicity || "").trim().toLowerCase();
   return ["daily", "weekly", "monthly", "quarterly", "hàng ngày", "hàng tuần", "hàng tháng", "hàng quý", "hang ngay", "hang tuan", "hang thang", "hang quy"].includes(recurrence);
@@ -6004,7 +4692,7 @@ function cleanupStoppedRecurringTaskInstances(state: JsonRecord): {
   const sourcesById = new Map<string, JsonRecord>();
   const sourcesBySeries = new Map<string, JsonRecord>();
   tasks.forEach((task) => {
-    if (String(task.recurrenceSourceId || "") || retiredLegacyTask(task) || !recurringValueIsEnabled(task) || !String(task.recurrenceStoppedAt || task.recurrenceStopDate || "")) return;
+    if (String(task.recurrenceSourceId || "") || assignedTask(task) || !recurringValueIsEnabled(task) || !String(task.recurrenceStoppedAt || task.recurrenceStopDate || "")) return;
     const id = recordId(task);
     const series = taskRecurrenceSeriesKey(task);
     if (id) sourcesById.set(id, task);
@@ -6015,7 +4703,7 @@ function cleanupStoppedRecurringTaskInstances(state: JsonRecord): {
   }
 
   const generationLogs = new Map<string, number>();
-  taskRecurrenceActivityRows(state).forEach((entry) => {
+  records(state, "activityLog").forEach((entry) => {
     if (String(entry.action || "") !== "Tự tạo định kỳ" || !String(entry.targetId || "")) return;
     const timestamp = taskAuditTimestamp(entry.createdAt || entry.timestamp);
     if (timestamp !== null) {
@@ -6092,7 +4780,7 @@ function preserveStoppedRecurringTask(state: JsonRecord, candidate: JsonRecord, 
 }
 
 function recurringSeriesSource(state: JsonRecord, task: JsonRecord): JsonRecord | undefined {
-  if (retiredLegacyTask(task) || !taskRecurrenceSeriesKey(task)) return undefined;
+  if (assignedTask(task) || !taskRecurrenceSeriesKey(task)) return undefined;
   const sourceId = String(task.recurrenceSourceId || taskRecurrenceSeriesKey(task));
   return records(state, "tasks").find((candidate) => !String(candidate.recurrenceSourceId || "") && recordId(candidate) === sourceId)
     || records(state, "tasks").find((candidate) => !String(candidate.recurrenceSourceId || "") && taskRecurrenceSeriesKey(candidate) === taskRecurrenceSeriesKey(task));
@@ -6105,53 +4793,6 @@ function recurrenceOwnerForDate(state: JsonRecord, source: JsonRecord, date: str
     .sort((left, right) => String(left.effectiveDate || "").localeCompare(String(right.effectiveDate || "")))
     .at(-1);
   return taskParticipantPerson(state, handover?.toPersonId || source.ownerId);
-}
-
-function advanceRecurringTaskCommands(state: JsonRecord, actor: JsonRecord, touchedIds: Set<string>): { taskIds: string[]; activityIds: string[] } {
-  const tasks = records(state, "tasks");
-  const taskIds: string[] = [];
-  const activityIds: string[] = [];
-  if (!touchedIds.size) return { taskIds, activityIds };
-  const touchedSeries = new Set(tasks.filter((task) => touchedIds.has(recordId(task))).map(taskRecurrenceSeriesKey));
-  for (const source of tasks.filter((task) => !task.recurrenceSourceId && !retiredLegacyTask(task)
-    && String(task.kind || "regular") === "regular" && recurringValueIsEnabled(task))) {
-    const seriesKey = taskRecurrenceSeriesKey(source);
-    if (!touchedSeries.has(seriesKey)) continue;
-    const series = tasks.filter((task) => taskRecurrenceSeriesKey(task) === seriesKey);
-    const latest = series.reduce((last, task) => String(task.due || "") > String(last.due || "") ? task : last, source);
-    if (!touchedIds.has(recordId(latest))) continue;
-    const occurrence = nextTaskOccurrence(source, latest);
-    if (!occurrence || series.some((task) => task.due === occurrence.due)) continue;
-    const owner = recurrenceOwnerForDate(state, source, occurrence.due);
-    if (!personIsActive(owner)) continue;
-    const timestamp = new Date().toISOString();
-    const candidate: JsonRecord = {
-      ...clone(source), id: `recurring:${recordId(source)}:${occurrence.due}`,
-      ...occurrence, ownerId: recordId(owner), ownerName: String(owner?.name || ""),
-      status: "Chuẩn bị thực hiện", progress: 0, attachments: [], progressReports: [],
-      followUpDate: "", blockerStatus: "none", blockerNote: "",
-      recurrenceSourceId: recordId(source), recurrenceSeriesId: seriesKey,
-      recurrenceAnchorDay: Number(source.recurrenceAnchorDay) || Number(String(source.due).slice(8, 10)),
-      recurrenceAnchorDue: source.recurrenceAnchorDue || source.due,
-    };
-    for (const key of Object.keys(candidate)) if (key.startsWith("deadlineExtension")) candidate[key] = "";
-    delete candidate.createdAt;
-    delete candidate.createdBy;
-    delete candidate.createdById;
-    const generated = stampTaskAudit(state, undefined, normalizeTaskProgressLifecycle(candidate), actor);
-    tasks.push(generated);
-    taskIds.push(recordId(generated));
-    const activityId = `server-sync-recurring-${crypto.randomUUID()}`;
-    activityIds.push(activityId);
-    const activityLog = records(state, "activityLog");
-    activityLog.push({ id: activityId, action: "Tự tạo định kỳ", module: "Công việc", targetType: "task",
-      targetId: generated.id, title: generated.title, personId: generated.ownerId,
-      departmentId: String(owner?.departmentId || ""), createdAt: timestamp,
-      createdById: recordId(actor), createdBy: String(actor.displayName || actor.username || "") });
-    state.activityLog = activityLog.slice(-5000);
-  }
-  state.tasks = tasks;
-  return { taskIds, activityIds };
 }
 
 function canStopRecurringSeries(state: JsonRecord, actor: JsonRecord, source: JsonRecord): boolean {
@@ -6270,7 +4911,7 @@ function stopRecurringTasksForDepartmentChanges(previousState: JsonRecord, nextS
     const nextDepartment = records(nextState, "departments").find((item) => recordId(item) === String(person.departmentId || ""));
     const reason = `nhân sự ${String(person.name || "được giao")} chuyển từ ${String(previousDepartment?.name || "phòng cũ")} sang ${String(nextDepartment?.name || "phòng mới")}`;
     const sources = records(nextState, "tasks").filter((task) => !String(task.recurrenceSourceId || "")
-      && !retiredLegacyTask(task)
+      && !assignedTask(task)
       && recurringValueIsEnabled(task)
       && !String(task.recurrenceStoppedAt || ""));
     for (const source of sources) {
@@ -6280,10 +4921,10 @@ function stopRecurringTasksForDepartmentChanges(previousState: JsonRecord, nextS
       if (!result) continue;
       nextState.tasks = result.state.tasks;
       nextState.activityLog = result.state.activityLog;
-      records(result.state, "tasks").forEach((task) => {
+      result.state.tasks.forEach((task) => {
         if (taskRecurrenceSeriesKey(task) === taskRecurrenceSeriesKey(source)) taskIds.add(recordId(task));
       });
-      const activity = records(result.state, "activityLog").at(-1);
+      const activity = result.state.activityLog.at(-1);
       if (activity && recordId(activity)) activityIds.push(recordId(activity));
       stoppedSeriesCount += 1;
       stoppedOccurrences += result.stoppedOccurrences;
@@ -6292,7 +4933,7 @@ function stopRecurringTasksForDepartmentChanges(previousState: JsonRecord, nextS
   return { taskIds: [...taskIds], activityIds, stoppedSeriesCount, stoppedOccurrences };
 }
 
-async function stopRecurringTaskWithRetry(actorId: string, taskId: string, sessionHash = ""): Promise<{ snapshot: StateSnapshot; stoppedOccurrences: number }> {
+async function stopRecurringTaskWithRetry(actorId: string, taskId: string): Promise<{ snapshot: StateSnapshot; stoppedOccurrences: number }> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const current = await cleanupStoppedRecurringTasksWithRetry();
     if (current.revision <= 0) throw new SharedStateUninitializedError("Central data is not initialized.");
@@ -6300,10 +4941,10 @@ async function stopRecurringTaskWithRetry(actorId: string, taskId: string, sessi
     if (!actor || Boolean(actor.disabled)) throw new Error("Authentication required.");
     const result = stopRecurringTaskInState(current.state, actor, taskId);
     if (!result) throw new Error("The recurring task could not be stopped.");
-    const { data, error } = await commitSharedState({
+    const { data, error } = await admin.rpc("kpi_update_shared_state", {
       expected_revision: current.revision,
       next_state: result.state,
-    }, actorId, sessionHash);
+    });
     if (error) throw error;
     if (Array.isArray(data) && data.length) {
       const updated = data[0] as { next_revision: number; next_updated_at: string };
@@ -6364,7 +5005,7 @@ async function revokeHandoverSessions(accountIds: string[]): Promise<void> {
   if (error) throw error;
 }
 
-async function handoverEmployeeWithRetry(actorId: string, handover: EmployeeHandoverUpdate, sessionHash = ""): Promise<{ snapshot: StateSnapshot; transferredCount: number }> {
+async function handoverEmployeeWithRetry(actorId: string, handover: EmployeeHandoverUpdate): Promise<{ snapshot: StateSnapshot; transferredCount: number }> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const current = await snapshot();
     if (current.revision <= 0) throw new SharedStateUninitializedError("Central data is not initialized.");
@@ -6480,10 +5121,10 @@ async function handoverEmployeeWithRetry(actorId: string, handover: EmployeeHand
       .filter((successor): successor is JsonRecord => Boolean(successor));
     handoverActivity(nextState, actor, nextDeparting, nextSuccessors, handover, handoverId);
 
-    const { data, error } = await commitSharedState({
+    const { data, error } = await admin.rpc("kpi_update_shared_state", {
       expected_revision: current.revision,
       next_state: nextState,
-    }, actorId, sessionHash);
+    });
     if (error) throw error;
     if (Array.isArray(data) && data.length) {
       const updated = data[0] as { next_revision: number; next_updated_at: string };
@@ -6514,16 +5155,16 @@ async function handoverEmployeeWithRetry(actorId: string, handover: EmployeeHand
   throw new Error("Concurrent employee handover limit reached.");
 }
 
-async function initializeFromBackup(actorId: string, incoming: JsonRecord, sessionHash = ""): Promise<StateSnapshot> {
+async function initializeFromBackup(actorId: string, incoming: JsonRecord): Promise<StateSnapshot> {
   const current = await snapshot();
   if (current.revision > 0) throw new UnsafeBulkDeletionError("Central data has already been initialized.");
   const actor = accountForId(current.state, actorId);
   if (!actor || !isAdmin(actor)) throw new Error("Permission denied.");
   const nextState = await prepareInitialState(incoming, actor);
-  const { data, error } = await commitSharedState({
+  const { data, error } = await admin.rpc("kpi_update_shared_state", {
     expected_revision: 0,
     next_state: nextState,
-  }, actorId, sessionHash);
+  });
   if (error) throw error;
   if (!Array.isArray(data) || !data.length) throw new Error("Central initialization conflict.");
   const result = data[0] as { next_revision: number; next_updated_at: string };
@@ -6570,182 +5211,11 @@ async function recordProjectionHealth(revision: number): Promise<JsonRecord> {
   };
 }
 
-let taskQueryProtocolReady = false;
-let filteredTaskQueryProtocolReady = false;
-let taskScopeProtocolReady = false;
-let pointWriteProtocolConfirmed = false;
-async function taskPointWriteReady(): Promise<boolean> {
-  const result = await admin.rpc("kpi_task_point_write_protocol");
-  if (result.error) {
-    if (!pointWriteProtocolConfirmed && ["42883","PGRST202"].includes(String(result.error.code))) return false;
-    throw result.error;
-  }
-  if (result.data !== 1) {
-    if (pointWriteProtocolConfirmed) throw new Error("Confirmed Task point writer is unavailable.");
-    return false;
-  }
-  pointWriteProtocolConfirmed = true;
-  return true;
-}
-async function taskQueryContext(taskId: string | null, search = false) {
-  const result = await admin.rpc("kpi_task_query_context", { p_task_id: taskId, p_search: search });
-  if (result.error) {
-    if (!taskQueryProtocolReady && ["42883", "PGRST202"].includes(String(result.error.code))) return null;
-    throw result.error;
-  }
-  const row = Array.isArray(result.data) ? result.data[0] : null;
-  if (!row || !isRecord(row.context) || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 1
-    || !["snapshot", "record-primary"].includes(String(row.source_mode))
-    || (taskId === null && !Array.isArray(row.task_index))
-    || (taskId !== null && row.task !== null && (!isRecord(row.task) || recordId(row.task) !== taskId
-      || !Number.isSafeInteger(Number(row.task_version)) || Number(row.task_version) < 1))) throw new Error("Invalid task query context.");
-  taskQueryProtocolReady = true;
-  return { row, current: { revision: Number(row.revision), updatedAt: String(row.updated_at || ""), state: row.context as JsonRecord } };
-}
-
-async function filteredTaskQueryContext(query: ReturnType<typeof parseTaskPageQuery>) {
-  const result=await admin.rpc("kpi_task_filtered_query_context",{p_period:query.scope==="current"?query.period:null,
-    p_from:query.from||null,p_to:query.to||null,p_search:Boolean(query.search),p_facets:query.bucket==="board"});
-  if(result.error) {
-    if(!filteredTaskQueryProtocolReady && ["42883","PGRST202"].includes(String(result.error.code))) {
-      const legacy=await taskQueryContext(null,Boolean(query.search));
-      return legacy?{...legacy,queryPlan:"compact-index-v1"}:null;
-    }
-    throw result.error;
-  }
-  const row=Array.isArray(result.data)?result.data[0]:null;
-  if(!row || !isRecord(row.context) || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision)<1
-    || !["snapshot","record-primary"].includes(String(row.source_mode))
-    || !Array.isArray(row.task_index) || !Array.isArray(row.facet_index)) throw new Error("Invalid filtered task query context.");
-  filteredTaskQueryProtocolReady=true;
-  return {row,current:{revision:Number(row.revision),updatedAt:String(row.updated_at||""),state:row.context as JsonRecord},queryPlan:"task-date-index-v1"};
-}
-
-async function scopedTaskQueryContext(request: Request, query: ReturnType<typeof parseTaskPageQuery>, actorId: string) {
-  const result = await admin.rpc("kpi_task_scope_context", { p_actor_id: actorId,
-    p_period: query.scope === "current" ? query.period : null, p_from: query.from || null,
-    p_to: query.to || null, p_search: Boolean(query.search), p_facets: query.bucket === "board" });
-  if (result.error) {
-    if (!taskScopeProtocolReady && ["42883", "PGRST202"].includes(String(result.error.code))) return filteredTaskQueryContext(query);
-    throw result.error;
-  }
-  const row = Array.isArray(result.data) && result.data.length === 1 ? result.data[0] : null;
-  if (!row || !isRecord(row.context) || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 1
-    || !["snapshot", "record-primary"].includes(String(row.source_mode)) || !Array.isArray(row.participant_index)
-    || !Array.isArray(row.facet_index) || (row.task_index !== null && !Array.isArray(row.task_index))
-    || row.participant_index.some((tuple: unknown) => !isRecord(tuple))) throw new Error("Invalid task scope context.");
-  taskScopeProtocolReady = true;
-  const current = { revision: Number(row.revision), updatedAt: String(row.updated_at || ""), state: row.context as JsonRecord };
-  const actor = accountForId(current.state, actorId);
-  if (!actor || Boolean(actor.disabled)) return json(request, { error: "Authentication required." }, 401);
-  if (!moduleIsAvailableToAccount(current.state, actor, "tasks")) return json(request, { error: "Forbidden." }, 403);
-  if (Array.isArray(row.task_index)) return { row, current, queryPlan: "task-date-index-v1" };
-  const predicate = taskVisibilityFilter(current.state, actor, taskParticipantViewLookup(current.state), false);
-  let allowed: JsonRecord[] | null = canViewSystemContent(actor) ? null : (row.participant_index as JsonRecord[]).filter(predicate);
-  // A large tuple set is only a performance fallback, never permission authority.
-  if (allowed && (allowed.length > 500 || JSON.stringify(allowed).length > 128_000)) allowed = null;
-  const selected = await admin.rpc("kpi_task_scoped_candidates", { p_revision: current.revision, p_participants: allowed,
-    p_period: query.scope === "current" ? query.period : null, p_from: query.from || null, p_to: query.to || null, p_search: Boolean(query.search) });
-  if (selected.error) throw selected.error;
-  const candidate = Array.isArray(selected.data) ? selected.data[0] : null;
-  if (!candidate) return json(request, { error: "Task list changed. Reload the first page.", code: "TASK_PAGE_CHANGED" }, 409);
-  if (Number(candidate.revision) !== current.revision || !Array.isArray(candidate.task_index)) throw new Error("Invalid scoped task candidates.");
-  row.task_index = candidate.task_index;
-  return { row, current, queryPlan: allowed ? "participant-tuples-v1" : "task-date-index-v1" };
-}
-
-async function readTaskPage(request: Request, url: URL): Promise<Response> {
-  let query;
-  try { query = parseTaskPageQuery(url.searchParams); }
-  catch { return json(request, { error: "Invalid task query.", code: "TASK_QUERY_INVALID" }, 422); }
-  const sessionAccountId = await activeSessionAccountId(request);
-  if (!sessionAccountId) return json(request, { error: "Authentication required." }, 401);
-  const source = await scopedTaskQueryContext(request,query,sessionAccountId);
-  if (source instanceof Response) return source;
-  if (!source) return json(request, { error: "Task page migration is not installed.", code: "TASK_QUERY_UNSUPPORTED" }, 501);
-  const { current, row } = source;
-  const accountId = await requireSession(request,current);
-  if (accountId instanceof Response) return accountId;
-  const account = accountForId(current.state,accountId);
-  if (!account || !moduleIsAvailableToAccount(current.state,account,"tasks")) return json(request,{error:"Forbidden."},403);
-  const lookup = taskParticipantViewLookup(current.state);
-  // Board scope is the existing personnel view, not the wider GPMB workflow overview.
-  const visible = (row.task_index as JsonRecord[]).filter((task)=>!retiredLegacyTask(task))
-    .filter(taskVisibilityFilter(current.state,account,lookup,false));
-  const facetRows = query.bucket === "board"
-    ? (Array.isArray(row.facet_index) ? (row.facet_index as JsonRecord[]).filter((task)=>!retiredLegacyTask(task))
-      .filter(taskVisibilityFilter(current.state,account,lookup,false)) : visible)
-    : [];
-  const projectNames = new Map(records(current.state,"projectCatalog").map((project)=>[recordId(project),String(project.name || "")]));
-  const projectName = (task: JsonRecord) => String(projectNames.get(String(task.projectId || "")) || task.projectName || "").replace(/\s+/g," ").trim();
-  const participantIds = (task: JsonRecord) => taskParticipantValues(task).map((id) => String(lookup(id)?.id || id));
-  const ownerName = (task: JsonRecord) => String(lookup(task.ownerId)?.name || task.ownerName || "");
-  const collaboratorNames = (task: JsonRecord) => {
-    const ids = [...new Set(taskParticipantValues({ ...task, ownerId: "" }).map((id) => String(lookup(id)?.id || id)))];
-    const names = Array.isArray(task.collaboratorNames) ? task.collaboratorNames : String(task.collaboratorNames || task.collaboratorName || "").split(",");
-    return ids.map((id,index) => String(lookup(id)?.name || names[index] || "").trim()).filter(Boolean);
-  };
-  const searchText = (task: JsonRecord) => `${task.title} ${projectName(task)} Danh mục nhiệm vụ ${ownerName(task)} ${collaboratorNames(task).join(" ")} ${task.assignedByName || task.createdBy || ""} ${task.category} ${taskQueryWorkMeta(task)} ${task.note || ""} ${task.queryReports || ""} ${task.queryFiles || ""}`.toLowerCase();
-  let now = Date.now();
-  const matching = visible.filter((task) => (query.scope === "all" || String(task.due || "").slice(0,7) === query.period)
-    && (!query.from || (String(task.due || "") !== "" && String(task.due) >= query.from))
-    && (!query.to || (String(task.due || "") !== "" && String(task.due) <= query.to))
-    && (!query.project || taskQueryNormalized(projectName(task)) === taskQueryNormalized(query.project))
-    && (!query.department || !(isAdmin(account) || isDirector(account)) || taskHasParticipantInDepartment(current.state,task,query.department,lookup))
-    && (!query.person || participantIds(task).includes(query.person))
-    && (!query.search || searchText(task).includes(query.search)));
-  const signature = await sha256(JSON.stringify([accountId,{...query,cursor:"",bucket:""}]));
-  let offset = 0;
-  if (query.cursor) {
-    try {
-      const cursor = JSON.parse(decodeURIComponent(atob(query.cursor)));
-      if (cursor.signature !== signature || cursor.bucket !== query.bucket || !Number.isSafeInteger(cursor.offset) || cursor.offset < 0
-        || !Number.isSafeInteger(cursor.now) || cursor.now > now) throw new Error();
-      if (cursor.revision !== current.revision || now-cursor.now > 15*60_000 || cursor.day !== vietnamDateKey(new Date())) return json(request,{error:"Task list changed. Reload the first page.",code:"TASK_PAGE_CHANGED"},409);
-      offset = cursor.offset;
-      now = cursor.now;
-    } catch { return json(request,{error:"Invalid task cursor.",code:"TASK_QUERY_INVALID"},422); }
-  }
-  const boardStatuses = [taskQueryPending,taskQueryStopped].includes(query.status) ? [query.status] : taskQueryStatuses;
-  const buckets = (query.bucket === "board" ? [...new Set([...boardStatuses,taskQueryPending])] : [query.bucket]).map((status) => {
-    const tasks = matching.filter((task) => (status === taskQueryPending || taskQueryMatchesStatus(task,query.status,now,query.offsetMinutes))
-      && (status === "all" || taskQueryMatchesStatus(task,status,now,query.offsetMinutes)));
-    if (status === taskQueryPending) tasks.sort(taskQueryCompare);
-    const page = tasks.slice(offset,offset+query.limit);
-    const nextCursor = offset+page.length < tasks.length ? btoa(encodeURIComponent(JSON.stringify({revision:current.revision,signature,bucket:status,
-      offset:offset+page.length,now,day:vietnamDateKey(new Date())}))) : "";
-    return { status,total:tasks.length,ids:page.map(recordId),nextCursor };
-  });
-  const ids = [...new Set(buckets.flatMap((bucket) => bucket.ids))];
-  const selected = await admin.rpc("kpi_task_page_records",{p_ids:ids,p_revision:current.revision});
-  if (selected.error) throw selected.error;
-  const page = Array.isArray(selected.data) ? selected.data[0] : null;
-  if (!page || !Array.isArray(page.tasks) || page.tasks.length !== ids.length) return json(request,{error:"Task list changed. Reload the first page.",code:"TASK_PAGE_CHANGED"},409);
-  if (await activeSessionAccountId(request) !== accountId) return json(request,{error:"Authentication required."},401);
-  const pages = new Map((page.tasks as JsonRecord[]).map((task) => [recordId(task),task]));
-  return json(request,{protocol:"task-page-v1",queryPlan:source.queryPlan,revision:current.revision,sourceMode:row.source_mode,
-    buckets:buckets.map(({ids,...bucket}) => ({...bucket,tasks:ids.map((id) => pages.get(id))})),
-    projects:query.bucket === "board" ? [...new Set([...facetRows.map(projectName),...records(current.state,"projectCatalog").map((project)=>String(project.name || ""))].filter(Boolean))].sort((a,b)=>a.localeCompare(b,"vi")) : [],
-    departmentIds:query.bucket === "board" && (isAdmin(account) || isDirector(account))
-      ? [...new Set(facetRows.flatMap((task)=>taskParticipantValues(task).map((id)=>String(lookup(id)?.departmentId || ""))).filter(Boolean))] : []});
-}
-
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(request) });
   if (!originAllowed(request)) return json(request, { error: "Origin is not allowed." }, 403);
 
   let action = "";
-  const taskAdmission: { release: (() => void) | null } = { release: null };
-  const admitTaskRequest = async (exclusive = false) => {
-    if (taskAdmission.release) throw new Error("Task request admission was already acquired.");
-    taskAdmission.release = await acquireTaskRequest(exclusive);
-    if (!taskAdmission.release) throw Object.assign(new Error("Task request queue is busy; command was not executed."), { code: "KPB02" });
-  };
-  const releaseTaskRequest = () => {
-    const release = taskAdmission.release;
-    taskAdmission.release = null;
-    release?.();
-  };
   try {
     const url = new URL(request.url);
     action = url.searchParams.get("action") || "";
@@ -6753,10 +5223,19 @@ Deno.serve(async (request) => {
       return json(request, { deploymentVersion });
     }
     if (action === "status") {
-      // Preserve the deployed CPU-read hotfix: status is metadata-only and
-      // must never repair or serialize the full business state.
-      const current = await snapshotMetadata();
-      const recordProjection = await recordProjectionHealth(current.revision);
+      const current = await snapshot();
+      let recordProjection = await recordProjectionHealth(current.revision);
+      // A previous interrupted deploy or write can leave the record tables one
+      // revision behind. Repair from the authoritative shared state before a
+      // client relies on the projection health result.
+      if (recordProjection.available === true && recordProjection.synchronized !== true && current.revision > 0) {
+        try {
+          await syncAllRecordProjections(current.state, current.revision);
+          recordProjection = await recordProjectionHealth(current.revision);
+        } catch (projectionError) {
+          console.error("Unable to repair record projections.", projectionError);
+        }
+      }
       const configuredOrigins = (Deno.env.get("KPI_ALLOWED_ORIGIN") || "")
         .split(",")
         .map((value) => value.trim())
@@ -6773,12 +5252,10 @@ Deno.serve(async (request) => {
         recordProjection,
         releaseUpdates: false,
         calendarEvents: true,
-        taskActivityReceipts: "task-activity-receipt-v1",
         notifications: true,
         recurringTaskCleanup: true,
         lunaBroadcast: true,
         gpmbWorkflows: true,
-        taskQueries: "task-page-v1",
         originRestricted: configuredOrigins.length > 0 && !configuredOrigins.includes("*"),
       });
     }
@@ -6866,79 +5343,21 @@ Deno.serve(async (request) => {
       return json(request, { ok: true });
     }
 
-    if (action === "task-list" && request.method === "GET") return await readTaskPage(request,url);
-
-    if (action === "task-read" && request.method === "GET") {
-      const taskId = String(url.searchParams.get("id") || "").trim();
-      if (!taskId) return json(request, { error: "Task id is required." }, 422);
-      if (!await activeSessionAccountId(request)) return json(request,{error:"Authentication required."},401);
-      await admitTaskRequest();
-      const source = await taskQueryContext(taskId);
-      if (source) {
-        const accountId = await requireSession(request,source.current);
-        if (accountId instanceof Response) return accountId;
-        const account = accountForId(source.current.state,accountId);
-        if (!account || !moduleIsAvailableToAccount(source.current.state,account,"tasks")) return json(request,{error:"Forbidden."},403);
-        if (!isRecord(source.row.task) || retiredLegacyTask(source.row.task) || !taskIsVisibleToAccount(source.current.state,account,source.row.task)) return json(request,{error:"Task not found."},404);
-        if (await activeSessionAccountId(request) !== accountId) return json(request,{error:"Authentication required."},401);
-        return json(request,{task:source.row.task,taskVersion:Number(source.row.task_version),revision:source.current.revision,
-          protocol:"task-records-v1",readProtocol:"task-page-v1",sourceMode:source.row.source_mode});
-      }
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const current = await snapshot(false);
-        const accountId = await requireSession(request, current);
-        if (accountId instanceof Response) return accountId;
-        const account = accountForId(current.state, accountId);
-        if (!account || !moduleIsAvailableToAccount(current.state, account, "tasks")) return json(request, { error: "Forbidden." }, 403);
-        const task = records(current.state, "tasks").find((item) => recordId(item) === taskId);
-        if (!task || !taskIsVisibleToAccount(current.state, account, task)) return json(request, { error: "Task not found." }, 404);
-        const version = current.taskVersions?.[taskId];
-        if (!version) return json(request, { task, taskVersion: null, revision: current.revision, protocol: "task-command-v1" });
-        const result = await admin.rpc("kpi_read_task_record", { p_task_id: taskId });
-        if (result.error) throw result.error;
-        const row = Array.isArray(result.data) ? result.data[0] : null;
-        if (row && Number(row.revision) === current.revision && Number(row.row_version) === version && sameJson(row.data, task)) {
-          return json(request, { task, taskVersion: version, revision: current.revision, protocol: "task-records-v1", sourceMode: current.sourceMode });
-        }
-      }
-      return json(request, { error: "Task changed while reading. Refresh before editing." }, 409);
-    }
-
     if (action === "state" && request.method === "GET") {
       const requestedRevision = url.searchParams.get("revision");
       const accountId = await activeSessionAccountId(request);
       if (!accountId) return json(request, { error: "Authentication required." }, 401);
-      const age=Date.now()-cleanSharedReadAt;
-      const scopedMetadata=await taskPollContext();
-      if(requestedRevision!==null && /^\d+$/.test(requestedRevision) && Number(requestedRevision)>0) {
-        const warm=Number(requestedRevision)===cleanSharedReadRevision && age>=0 && age<cleanSharedReadLifetimeMs;
-        const metadata=scopedMetadata || (warm ? await sharedSessionMetadata() : null);
-        if(metadata) {
-          const actor=accountForId(metadata.state,accountId);
-          if(!actor || Boolean(actor.disabled)) return json(request,{error:"Authentication required."},401);
-          if(Number(requestedRevision)===metadata.revision && (warm || metadata.sourceMode==="record-primary")) {
-            if(await activeSessionAccountId(request)!==accountId) return json(request,{error:"Authentication required."},401);
-            return json(request,{revision:metadata.revision,updatedAt:metadata.updatedAt,unchanged:true});
-          }
-        }
+      const current = await cleanupStoppedRecurringTasksWithRetry();
+      const account = accountForId(current.state, accountId);
+      if (!account || Boolean(account.disabled)) return json(request, { error: "Authentication required." }, 401);
+      if (requestedRevision !== null && Number(requestedRevision) === current.revision) {
+        return json(request, { revision: current.revision, updatedAt: current.updatedAt, unchanged: true });
       }
-      const sharedRead = await readSharedState(scopedMetadata);
-      try {
-        const current = sharedRead.current;
-        const account = accountForId(current.state, accountId);
-        if (!account || Boolean(account.disabled)) return json(request, { error: "Authentication required." }, 401);
-        if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-        cleanSharedReadRevision=current.revision;
-        cleanSharedReadAt=Date.now();
-        if (requestedRevision !== null && Number(requestedRevision) === current.revision) {
-          return json(request, { revision: current.revision, updatedAt: current.updatedAt, unchanged: true });
-        }
-        return json(request, { revision: current.revision, updatedAt: current.updatedAt, state: visibleState(current.state, account) });
-      } finally { sharedRead.release(); }
+      return json(request, { revision: current.revision, updatedAt: current.updatedAt, state: visibleState(current.state, account) });
     }
 
     if (action === "presence" && request.method === "GET") {
-      const current = await accountMonitoringSnapshot();
+      const current = await snapshot();
       const accountId = await requireSession(request, current);
       if (accountId instanceof Response) return accountId;
       const account = accountForId(current.state, accountId);
@@ -6947,20 +5366,8 @@ Deno.serve(async (request) => {
       return json(request, await accountPresenceSummary(current));
     }
 
-    if (action === "task-storage-status" && request.method === "GET") {
-      const current = await snapshot();
-      const accountId = await requireSession(request, current);
-      if (accountId instanceof Response) return accountId;
-      const account = accountForId(current.state, accountId);
-      if (!account || !isAdmin(account)) return json(request, { error: "Forbidden." }, 403);
-      if (!await transactionalTaskStorage()) return json(request, { schemaVersion: 0, sourceMode: "snapshot", migrationRequired: true });
-      const { data, error } = await admin.rpc("kpi_task_storage_health");
-      if (error) throw error;
-      return json(request, { deploymentVersion, ...data });
-    }
-
     if (action === "usage-history" && request.method === "GET") {
-      const current = await accountMonitoringSnapshot();
+      const current = await snapshot();
       const accountId = await requireSession(request, current);
       if (accountId instanceof Response) return accountId;
       const account = accountForId(current.state, accountId);
@@ -6972,7 +5379,7 @@ Deno.serve(async (request) => {
     if (action === "monthly-login-summary" && request.method === "GET") {
       const period = String(url.searchParams.get("period") || "");
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return json(request, { error: "A valid report period is required." }, 422);
-      const current = await accountMonitoringSnapshot();
+      const current = await snapshot();
       const accountId = await requireSession(request, current);
       if (accountId instanceof Response) return accountId;
       const account = accountForId(current.state, accountId);
@@ -6989,7 +5396,7 @@ Deno.serve(async (request) => {
       if (current.revision > 0) return json(request, { error: "Central data has already been initialized." }, 409);
       const body = await readJsonPayload(request);
       if (!validState(body?.state)) return json(request, { error: "A complete backup is required to initialize central data." }, 422);
-      const initialized = await initializeFromBackup(accountId, body.state, await sha256(request.headers.get("x-kpi-session") || ""));
+      const initialized = await initializeFromBackup(accountId, body.state);
       const responseAccount = accountForId(initialized.state, accountId);
       if (!responseAccount) return json(request, { error: "Authentication required." }, 401);
       return json(request, {
@@ -7008,7 +5415,7 @@ Deno.serve(async (request) => {
       if (current.revision <= 0) return json(request, { error: "Central data is not initialized. Restore a verified JSON backup as Admin." }, 409);
       const body = await readJsonPayload(request);
       if (!validKpiCatalogUpdate(body.catalog)) return json(request, { error: "Invalid KPI catalog payload." }, 422);
-      const updated = await updateKpiCatalogWithRetry(accountId, body.catalog, await sha256(request.headers.get("x-kpi-session") || ""));
+      const updated = await updateKpiCatalogWithRetry(accountId, body.catalog);
       const responseAccount = accountForId(updated.state, accountId);
       if (!responseAccount) return json(request, { error: "Authentication required." }, 401);
       return json(request, {
@@ -7182,7 +5589,7 @@ Deno.serve(async (request) => {
       if (current.revision <= 0) return json(request, { error: "Central data is not initialized. Restore a verified JSON backup as Admin." }, 409);
       const body = await readJsonPayload(request);
       if (!validEmployeeHandoverUpdate(body.handover)) return json(request, { error: "Invalid employee handover payload." }, 422);
-      const updated = await handoverEmployeeWithRetry(accountId, body.handover, await sha256(request.headers.get("x-kpi-session") || ""));
+      const updated = await handoverEmployeeWithRetry(accountId, body.handover);
       const responseAccount = accountForId(updated.snapshot.state, accountId);
       if (!responseAccount || Boolean(responseAccount.disabled)) return json(request, { error: "Authentication required." }, 401);
       return json(request, {
@@ -7202,7 +5609,7 @@ Deno.serve(async (request) => {
       if (!validStopRecurringTaskRequest(body)) return json(request, { error: "Invalid recurring task reference." }, 422);
       let updated: Awaited<ReturnType<typeof stopRecurringTaskWithRetry>>;
       try {
-        updated = await stopRecurringTaskWithRetry(accountId, body.taskId, await sha256(request.headers.get("x-kpi-session") || ""));
+        updated = await stopRecurringTaskWithRetry(accountId, body.taskId);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unable to stop the recurring series.";
         const status = message === "Permission denied." ? 403
@@ -7221,281 +5628,17 @@ Deno.serve(async (request) => {
       });
     }
 
-    if (action === "task-create-result" && request.method === "POST") {
-      const current = await taskPollContext() || await sharedSessionMetadata();
-      const accountId = await requireSession(request, current);
-      if (accountId instanceof Response) return accountId;
-      const account = accountForId(current.state, accountId);
-      if (!account || Boolean(account.disabled)) return json(request, { error: "Authentication required." }, 401);
-      if (!moduleIsAvailableToAccount(current.state, account, "tasks")) return json(request, { error: "Task creation is outside account scope." }, 403);
-      const body = await readJsonPayload(request);
-      const create = validPatch(body?.patch) ? taskCreationUpsert(body.patch) : null;
-      if (!create || !isRecord(create.value) || recordId(create.value) !== String(create.id)) return json(request, { error: "A single Task creation is required." }, 422);
-      if (current.sourceMode !== "record-primary" || !await taskPointWriteReady()) return json(request, { available: false, found: false });
-      const command = await taskCreationCommand(create, "");
-      const lookup = await readTaskCommandReceipt(accountId, command.commandId);
-      if (lookup.receipt) assertTaskCommandReceipt(lookup.receipt, command);
-      if (!lookup.receipt) {
-        if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-        return json(request, { available: lookup.available, found: false });
-      }
-      const fresh = await taskQueryContext(command.taskId);
-      if (!fresh) throw new Error("Task creation receipt query is unavailable.");
-      const freshAccount = accountForId(fresh.current.state, accountId);
-      const task = isRecord(fresh.row.task) ? fresh.row.task : null;
-      if (!freshAccount || Boolean(freshAccount.disabled) || await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-      if (!moduleIsAvailableToAccount(fresh.current.state, freshAccount, "tasks") || (task && !taskIsVisibleToAccount(fresh.current.state, freshAccount, task))) {
-        return json(request, { error: "Task creation is outside account scope." }, 403);
-      }
-      if (!task) return json(request, { error: "Task no longer exists." }, 404);
-      return json(request, { available: true, found: true, ok: true, idempotent: true, protocol: "task-created-v1",
-        command: "save-task", requiresRefresh: true, revision: fresh.current.revision, updatedAt: fresh.current.updatedAt,
-        task, taskVersion: Number(fresh.row.task_version) });
-    }
-
-    if (["task-command", "task-command-result"].includes(action) && request.method === "POST") {
-      const accountId = await activeSessionAccountId(request);
-      if (!accountId) return json(request, { error: "Authentication required." }, 401);
-      const body = await readJsonPayload(request);
-      // One existing admission covers preflight, commit and confirmed response.
-      // Receipt-only recovery remains read-only and independent of write admission.
-      if (action === "task-command") await admitTaskRequest();
-      // Preflight and receipt recovery need one task, not every task/history.
-      // The writer obtains a fresh revision-pinned baseline inside updateWithRetry.
-      const source = await taskQueryContext(isRecord(body) ? String(body.taskId || "").trim() : "");
-      const current = source?.current || await snapshot(false);
-      const account = accountForId(current.state, accountId);
-      if (!account || Boolean(account.disabled)) return json(request, { error: "Authentication required." }, 401);
-      if (current.revision <= 0) return json(request, { error: "Central data is not initialized." }, 409);
-      if (!validTaskCommandPayload(body)) return json(request, {
-        error: "Invalid task command payload.", code: "TASK_COMMAND_INVALID_PAYLOAD", deploymentVersion,
-        message: "Lệnh cập nhật thiếu mã công việc, mã lịch sử mới hoặc có dữ liệu không hợp lệ. Nội dung nhập chưa được lưu; hãy mở lại công việc từ dữ liệu mới nhất.",
-      }, 422);
-
-      const liveTask = source ? (isRecord(source.row.task) ? source.row.task : undefined)
-        : records(current.state, "tasks").find((task) => recordId(task) === body.taskId);
-      if (!liveTask || recordId(liveTask) !== body.taskId) return json(request, { error: "Task not found." }, 404);
-      if (!moduleIsAvailableToAccount(current.state, account, "tasks")
-        || !taskIsVisibleToAccount(current.state, account, liveTask)) {
-        return json(request, { error: "Task update is outside account scope." }, 403);
-      }
-
-      const classifiedCommand = classifyTaskCommand(body.baseTask, body.task);
-      if (classifiedCommand !== body.command) {
-        return json(request, {
-          error: "Task command does not match the requested state transition.",
-          code: "TASK_COMMAND_INTENT_MISMATCH", expectedCommand: classifiedCommand, deploymentVersion,
-          message: "Loại lệnh cập nhật không khớp nội dung thay đổi. Nội dung nhập vẫn được giữ; cần kiểm tra phiên bản giao diện và máy chủ.",
-        }, 422);
-      }
-      const command: TaskCommandCommit = {
-        taskId: body.taskId, commandId: body.commandId, command: body.command,
-        requestHash: await sha256(JSON.stringify(canonical({ taskId: body.taskId, command: body.command, baseTask: body.baseTask, task: body.task,
-          ...(body.expectedTaskVersion === undefined ? {} : { expectedTaskVersion: body.expectedTaskVersion }) }))),
-        sessionHash: await sha256(request.headers.get("x-kpi-session") || ""),
-        expectedTaskVersion: body.expectedTaskVersion,
-        compactResponse: body.responseMode === "receipt-v1" && source?.row.source_mode === "record-primary",
-      };
-      const lookup = await readTaskCommandReceipt(accountId, body.commandId);
-      if (!lookup.available) command.compactResponse = false;
-      if (lookup.receipt) assertTaskCommandReceipt(lookup.receipt, command);
-      // An intervening commit must advance this Task's row version. Reuse only
-      // this request's proven absence; changed versions still re-read receipts.
-      const receiptVersion = Number(source?.row.task_version);
-      if (lookup.available && !lookup.receipt && Number.isSafeInteger(receiptVersion) && receiptVersion >= 1) {
-        command.receiptCheckedTaskVersion = receiptVersion;
-      }
-      if (action === "task-command-result" && !lookup.receipt) {
-        if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-        return json(request, { available: lookup.available, found: false });
-      }
-      if (lookup.receipt || (!lookup.available && taskProgressReportHasId(liveTask, body.commandId))) {
-        const compactReceipt = (action === "task-command-result" && url.searchParams.get("compact") === "receipt-v1") || command.compactResponse;
-        const replaySource = compactReceipt && source ? await taskQueryContext(body.taskId) : null;
-        const replay = replaySource?.current || (lookup.receipt || source ? await snapshot(false) : current);
-        const replayAccount = accountForId(replay.state, accountId);
-        if (!replayAccount || Boolean(replayAccount.disabled)) return json(request, { error: "Authentication required." }, 401);
-        const replayTask = replaySource ? (isRecord(replaySource.row.task) ? replaySource.row.task : undefined)
-          : records(replay.state, "tasks").find((task) => recordId(task) === body.taskId);
-        if (!moduleIsAvailableToAccount(replay.state, replayAccount, "tasks") || !replayTask || !taskIsVisibleToAccount(replay.state, replayAccount, replayTask)) {
-          return json(request, { error: "Task update is outside account scope." }, 403);
-        }
-        if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-        return json(request, {
-          ok: true,
-          idempotent: true,
-          available: lookup.available,
-          found: true,
-          command: body.command,
-          revision: replay.revision,
-          updatedAt: replay.updatedAt,
-          task: replayTask,
-          ...(compactReceipt ? { protocol: "task-receipt-v1", requiresRefresh: true, taskVersion: replaySource?.row.task_version }
-            : source ? { state: visibleState(replay.state, replayAccount) }
-              : taskCommandResponseState(body, current, replay, replayAccount)),
-        });
-      }
-
-      // Never invent a fingerprint for a command committed by an older Edge.
-      if (lookup.available && taskProgressReportHasId(liveTask, body.commandId)) {
-        const authoritative = source ? await snapshot(false) : current;
-        const authoritativeAccount = accountForId(authoritative.state, accountId);
-        if (!authoritativeAccount || Boolean(authoritativeAccount.disabled)) return json(request, { error: "Authentication required." }, 401);
-        return json(request, {
-          error: "Command history predates the durable receipt. Refresh the task before submitting a new command.",
-          state: visibleState(authoritative.state, authoritativeAccount), revision: authoritative.revision,
-        }, 409);
-      }
-
-      const patch: StatePatch = {
-        collections: {
-          tasks: {
-            upserts: [{ id: body.taskId, baseValue: body.baseTask, value: body.task }],
-          },
-        },
-      };
-      const result = await updateWithRetry(accountId, patch, lookup.available ? command : undefined, "", ["snapshot", "record-primary"].includes(String(source?.row.source_mode)) && ordinaryDependencyTask(liveTask));
-      const denied = result.denied.find((item) => item.scope === "tasks" && item.id === body.taskId);
-      if (command.compactResponse) {
-        const fresh = await taskQueryContext(body.taskId);
-        if (!fresh) throw new Error("Task receipt query is unavailable.");
-        const freshAccount = accountForId(fresh.current.state, accountId);
-        if (!freshAccount || Boolean(freshAccount.disabled) || await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-        const freshTask = isRecord(fresh.row.task) ? fresh.row.task : null;
-        if (!moduleIsAvailableToAccount(fresh.current.state, freshAccount, "tasks") || !freshTask
-          || !taskIsVisibleToAccount(fresh.current.state, freshAccount, freshTask)) return json(request, { error: "Task update is outside account scope." }, 403);
-        if (denied) return json(request, { error: denied.reason, denied: [denied], requiresRefresh: true }, taskCommandErrorStatus(denied.reason));
-        if (!taskProgressReportHasId(freshTask, body.commandId)) return json(request, { error: "Task command was not committed." }, 409);
-        return json(request, { ok: true, protocol: "task-receipt-v1", requiresRefresh: true,
-          idempotent: result.idempotent === true, command: body.command, revision: fresh.current.revision,
-          updatedAt: fresh.current.updatedAt, task: freshTask, taskVersion: Number(fresh.row.task_version) });
-      }
-      if (denied) {
-        const deniedSnapshot = result.snapshot.partialTaskIds ? await snapshot(false) : result.snapshot;
-        const deniedAccount = accountForId(deniedSnapshot.state, accountId);
-        if (!deniedAccount || Boolean(deniedAccount.disabled)
-          || (result.snapshot.partialTaskIds && await activeSessionAccountId(request) !== accountId)) return json(request, { error: "Authentication required." }, 401);
-        return json(request, {
-          error: denied.reason,
-          denied: [denied],
-          revision: deniedSnapshot.revision,
-          updatedAt: deniedSnapshot.updatedAt,
-          state: visibleState(deniedSnapshot.state, deniedAccount),
-        }, taskCommandErrorStatus(denied.reason));
-      }
-
-      const responseAccount = accountForId(result.snapshot.state, accountId);
-      if (!responseAccount || Boolean(responseAccount.disabled)) return json(request, { error: "Authentication required." }, 401);
-      const committedTask = records(result.snapshot.state, "tasks").find((task) => recordId(task) === body.taskId);
-      if (!moduleIsAvailableToAccount(result.snapshot.state, responseAccount, "tasks")
-        || !committedTask || !taskIsVisibleToAccount(result.snapshot.state, responseAccount, committedTask)) {
-        return json(request, { error: "Task update is outside account scope." }, 403);
-      }
-      if (!committedTask || (!result.idempotent && !taskProgressReportHasId(committedTask, body.commandId))) {
-        return json(request, { error: "Task command was not committed." }, 409);
-      }
-      // A successful command has already completed the same repair/cleanup work
-      // as a full read. Retain only its revision/time for bounded unchanged polls.
-      if (!result.idempotent && result.changed > 0 && result.snapshot.revision >= cleanSharedReadRevision
-        && result.snapshot.revision === result.committedRevision) {
-        cleanSharedReadRevision = result.snapshot.revision;
-        cleanSharedReadAt = Date.now();
-      }
-      let responseSnapshot = result.snapshot;
-      let responseState = result.before ? taskCommandResponseState(body, result.before, result.snapshot, responseAccount)
-        : result.snapshot.partialTaskIds ? null : { state: visibleState(result.snapshot.state, responseAccount) };
-      let responseTask = committedTask;
-      if (!responseState) {
-        responseSnapshot = await snapshot(false);
-        const freshAccount = accountForId(responseSnapshot.state, accountId);
-        if (!freshAccount || Boolean(freshAccount.disabled) || await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-        const freshTask = records(responseSnapshot.state, "tasks").find((task) => recordId(task) === body.taskId);
-        if (!moduleIsAvailableToAccount(responseSnapshot.state, freshAccount, "tasks") || !freshTask
-          || !taskIsVisibleToAccount(responseSnapshot.state, freshAccount, freshTask)) return json(request, { error: "Task update is outside account scope." }, 403);
-        responseTask = freshTask;
-        responseState = { state: visibleState(responseSnapshot.state, freshAccount) };
-      }
-      if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-      return json(request, {
-        ok: true,
-        idempotent: result.idempotent === true,
-        command: body.command,
-        revision: responseSnapshot.revision,
-        updatedAt: responseSnapshot.updatedAt,
-        task: responseTask,
-        ...responseState,
-      });
-    }
-
     if (action === "mutate" && ["PUT", "POST"].includes(request.method)) {
-      const current = await taskPollContext(true) || await sharedSessionMetadata();
+      const current = await snapshot();
       const accountId = await requireSession(request, current);
       if (accountId instanceof Response) return accountId;
       const body = await readJsonPayload(request);
       if (!validPatch(body?.patch)) return json(request, { error: "Invalid mutation payload." }, 422);
       if (current.revision <= 0) return json(request, { error: "Central data is not initialized. Restore a verified JSON backup as Admin." }, 409);
-      const activity = body.patch.collections?.activityLog;
-      const ownTaskActivities = current.sourceMode === "record-primary" && !(body.patch.fields || []).length
-        && Object.keys(body.patch.collections || {}).length === 1 && !activity?.deletes?.length
-        && Array.isArray(activity?.upserts) && activity.upserts.length > 0 && activity.upserts.length <= 100
-        && activity.upserts.every((entry: MutationEntry) => entry.baseValue == null && isRecord(entry.value)
-          && recordId(entry.value) === String(entry.id) && entry.value.actorId === accountId
-          && entry.value.module === "Công việc" && entry.value.targetType === "task" && Boolean(entry.value.targetId));
-      if (ownTaskActivities) {
-        const result = await admin.rpc("kpi_append_task_activity", { p_actor_id: accountId,
-          p_session_hash: await sha256(request.headers.get("x-kpi-session") || ""),
-          p_activities: activity!.upserts!.map((entry: MutationEntry) => entry.value) });
-        if (result.error?.code === "KPA01") return json(request, { error: "Authentication required." }, 401);
-        if (result.error?.code === "KPA02") return json(request, { error: result.error.message }, 409);
-        if (result.error) throw result.error;
-        const saved = Array.isArray(result.data) ? result.data[0] : null;
-        if (!saved || !Array.isArray(saved.activities)) throw new Error("Task activity append was not acknowledged.");
-        if (await activeSessionAccountId(request) !== accountId) return json(request, { error: "Authentication required." }, 401);
-        if (body.responseMode === "task-activity-receipt-v1") return json(request, {
-          ok: true, protocol: "task-activity-receipt-v1", revision: Number(saved.next_revision),
-          activities: saved.activities, denied: [],
-        });
-        const complete = await snapshot(false);
-        const actor = accountForId(complete.state, accountId);
-        if (!actor || Boolean(actor.disabled)) return json(request, { error: "Authentication required." }, 401);
-        return json(request, { revision: complete.revision, updatedAt: complete.updatedAt,
-          state: visibleState(complete.state, actor), denied: [] });
+      if (patchRemovesUnsafeAmountOfData(current.state, body.patch)) {
+        return json(request, { error: "Unsafe bulk deletion was blocked." }, 409);
       }
-      const create = taskCreationUpsert(body.patch);
-      if (create) await admitTaskRequest(true);
-      const source = create && !current.sourceMode ? await taskQueryContext(String(create.id)) : null;
-      if (create && (current.sourceMode || source?.row.source_mode) === "record-primary" && await taskPointWriteReady()) {
-        const sessionHash = await sha256(request.headers.get("x-kpi-session") || "");
-        const creation = await taskCreationCommand(create, sessionHash);
-        let result: Awaited<ReturnType<typeof updateWithRetry>>;
-        try { result = await updateWithRetry(accountId, body.patch, creation); }
-        catch(error) {
-          if (!(error instanceof TaskCommandConflictError)) throw error;
-          const fresh = await taskQueryContext(String(create.id));
-          if (!fresh) throw error;
-          result = {snapshot:fresh.current,changed:0,denied:[{scope:"tasks",id:String(create.id),reason:error.message}]};
-        }
-        // The write/projection attempt is settled. Do not serialize the next
-        // CREATE behind this compact reply's fresh, read-only authorization.
-        if (body.responseMode === "receipt-v1") releaseTaskRequest();
-        const fresh = await taskQueryContext(String(create.id));
-        if (!fresh || await activeSessionAccountId(request) !== accountId) return json(request,{error:"Authentication required."},401);
-        const actor = accountForId(fresh.current.state,accountId);
-        const task = isRecord(fresh.row.task) ? fresh.row.task : null;
-        if (!actor || Boolean(actor.disabled)) return json(request,{error:"Authentication required."},401);
-        if (!moduleIsAvailableToAccount(fresh.current.state,actor,"tasks") || (task && !taskIsVisibleToAccount(fresh.current.state,actor,task))) {
-          return json(request,{error:"Task creation is outside account scope."},403);
-        }
-        if (body.responseMode === "receipt-v1") return json(request,{ok:result.denied.length===0 && Boolean(task),protocol:"task-created-v1",command:"save-task",
-          requiresRefresh:true,revision:fresh.current.revision,updatedAt:fresh.current.updatedAt,task,taskVersion:Number(fresh.row.task_version),
-          denied:result.denied,idempotent:result.idempotent===true || result.changed===0});
-        const complete = await snapshot(false);
-        const completeActor = accountForId(complete.state,accountId);
-        if (!completeActor || Boolean(completeActor.disabled) || await activeSessionAccountId(request) !== accountId) return json(request,{error:"Authentication required."},401);
-        return json(request,{revision:complete.revision,updatedAt:complete.updatedAt,state:visibleState(complete.state,completeActor),denied:result.denied});
-      }
-      // updateWithRetry checks deletion limits against its fresh full baseline.
-      const result = await updateWithRetry(accountId, body.patch, undefined, await sha256(request.headers.get("x-kpi-session") || ""));
+      const result = await updateWithRetry(accountId, body.patch);
       const responseAccount = accountForId(result.snapshot.state, accountId) || accountForId(current.state, accountId);
       if (!responseAccount) return json(request, { error: "Authentication required." }, 401);
       return json(request, {
@@ -7541,14 +5684,6 @@ Deno.serve(async (request) => {
 
     return json(request, { error: "Unknown endpoint." }, 404);
   } catch (error) {
-    if (error instanceof AuthenticationRequiredError) return json(request, { error: error.message }, 401);
-    if (error instanceof TaskCommandConflictError) return json(request, { error: error.message, code: "task-command-id-reused" }, 409);
-    if (error && typeof error === "object" && "code" in error && error.code === "KPB02") {
-      return json(request, { error: "Task storage is busy. The command was not executed.", code: "task-command-busy" }, 503);
-    }
-    if (action === "task-command" && error instanceof Error && error.message === "Concurrent update limit reached.") {
-      return json(request, { error: "Task storage is busy. The command has not been confirmed.", code: "task-command-busy" }, 503);
-    }
     console.error(error);
     if (error instanceof PayloadTooLargeError) return json(request, { error: "Request payload exceeds the server limit." }, 413);
     if (error instanceof InvalidJsonPayloadError) return json(request, { error: "Invalid request payload." }, 400);
@@ -7558,19 +5693,6 @@ Deno.serve(async (request) => {
     if (action === "presence" || action === "usage-history") {
       return json(request, { error: "Usage monitoring is unavailable. Apply the current database migrations and redeploy kpi-sync." }, 503);
     }
-    if (["mutate", "task-command", "task-command-result", "task-create-result", "task-read", "task-list", "state"].includes(action)) {
-      const requestId = crypto.randomUUID();
-      const rawCode = isRecord(error) ? String(error.code || "") : "";
-      const code = rawCode === "57014" ? "TASK_DATABASE_TIMEOUT"
-        : ["42883", "42P01", "PGRST202", "PGRST205", "KPT01"].includes(rawCode) ? "TASK_SCHEMA_UNAVAILABLE"
-        : ["55P03", "40P01", "KPB01"].includes(rawCode) ? "TASK_DATABASE_BUSY" : "TASK_SERVER_ERROR";
-      console.error(JSON.stringify({ event: "task-server-failure", requestId, action, code,
-        databaseCode: /^[A-Z0-9]{5,8}$/.test(rawCode) ? rawCode : "unclassified", deploymentVersion }));
-      return json(request, { error: "Server error.", code, requestId, deploymentVersion,
-        message: "Máy chủ chưa xác nhận kết quả. Nội dung đang nhập vẫn được giữ; cần kiểm tra nhật ký theo mã đối chiếu." }, 500);
-    }
     return json(request, { error: "Server error." }, 500);
-  } finally {
-    releaseTaskRequest();
   }
 });
