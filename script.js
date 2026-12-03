@@ -1723,6 +1723,7 @@ const notificationCenter = {
 const LUNA_ANNOUNCEMENT_TOPIC = "luna-system-announcements";
 let lunaRealtimeModulePromise = null;
 let lunaRealtimeClient = null;
+let lunaRealtimeClientCache = null;
 let lunaRealtimeChannel = null;
 let lunaRealtimeConnectPromise = null;
 let lunaRealtimeRetryTimer = 0;
@@ -3108,16 +3109,33 @@ function loadState() {
   }
 }
 
+let stateCacheQuotaFailure = null;
+function writeSmallBrowserStateCache(serialized) {
+  // IndexedDB remains the durable store. Do not repeatedly try the same
+  // oversized payload, and let a smaller payload retry immediately.
+  const size = serialized.length;
+  if (durableStateRestoreComplete && stateCacheQuotaFailure &&
+      size >= stateCacheQuotaFailure.size && Date.now() < stateCacheQuotaFailure.until) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, serialized);
+    stateCacheQuotaFailure = null;
+    if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
+  } catch (error) {
+    if (error?.name !== "QuotaExceededError") {
+      console.warn("Unable to update local state cache:", error);
+      return;
+    }
+    const alreadyReported = stateCacheQuotaFailure && Date.now() < stateCacheQuotaFailure.until;
+    stateCacheQuotaFailure = { size, until: Date.now() + 60000 };
+    if (!alreadyReported) console.warn("Local state cache limit reached; continuing with IndexedDB where available.");
+  }
+}
+
 function persistState() {
   cancelScheduledStatePersistence();
   invalidateDerivedState();
   const serialized = JSON.stringify(state);
-  try {
-    localStorage.setItem(STORAGE_KEY, serialized);
-    if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
-  } catch (error) {
-    console.warn("Local state cache is full; using durable browser storage:", error);
-  }
+  writeSmallBrowserStateCache(serialized);
   if (durableStateRestoreComplete) {
     durableStateWritePromise = durableStateWritePromise
       .catch(() => {})
@@ -3154,12 +3172,7 @@ function scheduleStatePersistence() {
     statePersistenceIdleHandle = 0;
     statePersistenceQueued = false;
     const serialized = JSON.stringify(state);
-    try {
-      localStorage.setItem(STORAGE_KEY, serialized);
-      if (durableStateRestoreComplete) localStorage.setItem(STATE_SAVED_AT_KEY, String(Date.now()));
-    } catch (error) {
-      console.warn("Local state cache is full; using durable browser storage:", error);
-    }
+    writeSmallBrowserStateCache(serialized);
     if (durableStateRestoreComplete) {
       durableStateWritePromise = durableStateWritePromise
         .catch(() => {})
@@ -4374,10 +4387,17 @@ async function ensureLunaAnnouncementRealtimeConnection() {
     lunaRealtimeModulePromise ||= import("https://esm.sh/@supabase/supabase-js@2.107.0?bundle");
     const { createClient } = await lunaRealtimeModulePromise;
     if (!currentAccount() || !sharedSync.session || sharedSync.lunaBroadcastSupported !== true) return;
-    const client = createClient(config.projectUrl, config.publishableKey, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      realtime: { params: { eventsPerSecond: 2 } },
-    });
+    if (!lunaRealtimeClientCache || lunaRealtimeClientCache.url !== config.projectUrl || lunaRealtimeClientCache.key !== config.publishableKey) {
+      lunaRealtimeClientCache = {
+        url: config.projectUrl,
+        key: config.publishableKey,
+        client: createClient(config.projectUrl, config.publishableKey, {
+          auth: { storageKey: "phuc-thinh-luna-realtime-only", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+          realtime: { params: { eventsPerSecond: 2 } },
+        }),
+      };
+    }
+    const client = lunaRealtimeClientCache.client;
     const channel = client.channel(LUNA_ANNOUNCEMENT_TOPIC, {
       config: { private: true, broadcast: { self: false } },
     });
@@ -4496,6 +4516,7 @@ async function retainUnsyncedLocalChanges(remotePayload, { render = true } = {})
   applyRuntimeKpiCatalogs(state);
   sharedSync.baseState = cloneStatePayload(remote);
   sharedSync.serverBaseState = sharedServerBasePayload(remotePayload);
+  confirmOrdinaryCreateFromServer(remotePayload);
   sharedSync.pending = true;
   persistState();
   await markSharedStateDirty();
@@ -5488,7 +5509,9 @@ async function refreshSharedState({ force = false } = {}) {
       handleSharedSessionUnauthorized();
       return;
     }
-    if (!response.ok || !payload?.state || Number(payload.revision) === sharedSync.revision) return;
+    if (!response.ok || !payload?.state) return;
+    confirmOrdinaryCreateFromServer(payload.state);
+    if (Number(payload.revision) === sharedSync.revision) return;
     sharedSync.revision = Number(payload.revision) || 0;
     sharedSync.initialized = sharedSync.revision > 0;
     if (sharedSync.pending || sharedSync.dirty) {

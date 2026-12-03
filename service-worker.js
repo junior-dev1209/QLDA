@@ -1,5 +1,5 @@
 const RELEASE_VERSION = "3.4.130";
-const CACHE_NAME = `phuc-thinh-kpi-v${RELEASE_VERSION.replace(/\D/g, "")}-save1-privacy1`;
+const CACHE_NAME = `phuc-thinh-kpi-v${RELEASE_VERSION.replace(/\D/g, "")}-save2-privacy1`;
 const APP_SHELL = [
   "index.html",
   "styles.css",
@@ -43,7 +43,7 @@ const APP_SHELL = [
   "assets/luna-outfit-rose.webp",
   "assets/luna-outfit-heritage.webp",
   "assets/luna-outfit-anniversary.webp",
-].map((asset) => `./${asset}?v=${encodeURIComponent(asset === "script.js" ? `${RELEASE_VERSION}-save1` : RELEASE_VERSION)}`);
+].map((asset) => `./${asset}?v=${encodeURIComponent(asset === "script.js" ? `${RELEASE_VERSION}-save2` : RELEASE_VERSION)}`);
 const APP_SHELL_URLS = new Set(APP_SHELL.map((asset) => new URL(asset, self.registration.scope).href));
 const NAVIGATION_FALLBACK = new URL(APP_SHELL[0], self.registration.scope).href;
 
@@ -64,7 +64,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key.startsWith("phuc-thinh-kpi-") && (!key.endsWith("-privacy1") || key === "phuc-thinh-kpi-v34130-privacy1")).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => key.startsWith("phuc-thinh-kpi-") && (!key.endsWith("-privacy1") || ["phuc-thinh-kpi-v34130-privacy1", "phuc-thinh-kpi-v34130-save1-privacy1"].includes(key))).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
