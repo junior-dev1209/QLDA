@@ -6,6 +6,10 @@
       "headers": {
         "Cache-Control": "no-store"
       }
+    },
+    {
+      "src": "/favicon\\.ico$",
+      "dest": "/app-icon-phuc-thinh.png"
     }
   ]
 }
