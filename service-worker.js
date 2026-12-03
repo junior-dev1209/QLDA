@@ -1,5 +1,5 @@
 const RELEASE_VERSION = "3.4.130";
-const CACHE_NAME = `phuc-thinh-kpi-v${RELEASE_VERSION.replace(/\D/g, "")}-save2-privacy1`;
+const CACHE_NAME = `phuc-thinh-kpi-v${RELEASE_VERSION.replace(/\D/g, "")}-save3-privacy1`;
 const APP_SHELL = [
   "index.html",
   "styles.css",
@@ -43,7 +43,7 @@ const APP_SHELL = [
   "assets/luna-outfit-rose.webp",
   "assets/luna-outfit-heritage.webp",
   "assets/luna-outfit-anniversary.webp",
-].map((asset) => `./${asset}?v=${encodeURIComponent(asset === "script.js" ? `${RELEASE_VERSION}-save2` : RELEASE_VERSION)}`);
+].map((asset) => `./${asset}?v=${encodeURIComponent(asset === "script.js" ? `${RELEASE_VERSION}-save3` : RELEASE_VERSION)}`);
 const APP_SHELL_URLS = new Set(APP_SHELL.map((asset) => new URL(asset, self.registration.scope).href));
 const NAVIGATION_FALLBACK = new URL(APP_SHELL[0], self.registration.scope).href;
 
