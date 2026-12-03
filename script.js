@@ -1,11 +1,6 @@
 const STORAGE_KEY = "phuc-thinh-workforce-kpi-v1";
 const SESSION_KEY = "phuc-thinh-current-account-v1";
-const APP_VERSION = "3.4.207";
-if (window.QldaFeatures) window.QldaFeatures.configure(APP_VERSION, document.baseURI);
-const taskFeatureGenerations = new Map();
-const taskFeatureWrites = new Set();
-let taskSurfaceGeneration = 0;
-let taskFormGeneration = 0;
+const APP_VERSION = "3.4.130";
 const ACTIVE_VIEW_KEY_PREFIX = "phuc-thinh-active-view-v1";
 const SIDEBAR_COLLAPSED_KEY = "phuc-thinh-sidebar-collapsed-v1";
 const CUSTOMIZE_MODE_KEY = "phuc-thinh-customize-mode-v1";
@@ -32,15 +27,6 @@ const SHARED_SYNC_RETRY_INITIAL_MS = 2500;
 const SHARED_SYNC_RETRY_MAX_MS = 60000;
 const SHARED_SYNC_REQUEST_TIMEOUT_MS = 20000;
 const SETTINGS_CONFLICT_FREE_DEPLOYMENT_VERSION = "2026.11.05.1";
-const GPMB_CASES_DEPLOYMENT_VERSION = "2026.11.11.1";
-const PUBLIC_INVESTMENT_APPRAISAL_DEPLOYMENT_VERSION = "2026.11.11.2";
-const PUBLIC_INVESTMENT_PROJECT_DEPLOYMENT_VERSION = "2026.11.13.2";
-const TASK_MUTATION_DEPLOYMENT_VERSION = "2026.11.17.3";
-const PUBLIC_INVESTMENT_HUB_VIEW = "public-investment-projects";
-const PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW = "public-investment-appraisal";
-const PUBLIC_INVESTMENT_WORKSPACE_KEY = "kpi_public_investment_workspace";
-const PUBLIC_INVESTMENT_WORKSPACES = new Set(["projects", "appraisal"]);
-let activePublicInvestmentWorkspace = "projects";
 const ACCOUNT_USAGE_REQUEST_TIMEOUT_MS = 45000;
 const ACCOUNT_USAGE_AUTO_REFRESH_MS = 60000;
 const MAX_DELETED_ID_HISTORY = 2000;
@@ -48,8 +34,8 @@ const ACCOUNT_PRESENCE_HEARTBEAT_MS = 60000;
 const PERSON_EMPLOYMENT_ACTIVE = "active";
 const PERSON_EMPLOYMENT_SUSPENDED = "suspended";
 const PERSON_EMPLOYMENT_LEFT = "left";
-const SHARED_SYNC_COLLECTIONS = ["people", "calendarEvents", "tasks", "gpmbWorkflows", "gpmbCases", "publicInvestmentAppraisals", "publicInvestmentProjects", "projectCatalog", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts", "supportRequests", "notifications", "activityLog", "systemSettings"];
-const SHARED_PROTECTED_COLLECTIONS = ["people", "tasks", "gpmbWorkflows", "gpmbCases", "publicInvestmentAppraisals", "publicInvestmentProjects", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts"];
+const SHARED_SYNC_COLLECTIONS = ["people", "calendarEvents", "tasks", "gpmbWorkflows", "projectCatalog", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts", "supportRequests", "notifications", "activityLog", "systemSettings"];
+const SHARED_PROTECTED_COLLECTIONS = ["people", "tasks", "gpmbWorkflows", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts"];
 const SHARED_SYNC_SCALAR_FIELDS = [
   "moduleSettings",
   "systemCustomization",
@@ -64,39 +50,6 @@ const SHARED_SYNC_SCALAR_FIELDS = [
   "kpiPeriodLocks",
   "deletedIds",
 ];
-const SHARED_SYNC_SCOPE_LABELS = Object.freeze({
-  people: "Nhân sự",
-  calendarEvents: "Lịch công việc",
-  tasks: "Công việc",
-  gpmbWorkflows: "Quy trình GPMB",
-  gpmbCases: "Hồ sơ GPMB theo hộ/thửa",
-  publicInvestmentAppraisals: "Thẩm định dự án đầu tư công",
-  publicInvestmentProjects: "Quản lý dự án đầu tư công",
-  projectCatalog: "Danh mục dự án",
-  bulletins: "Bảng tin",
-  archiveRecords: "Lưu trữ",
-  evaluations: "KPI cá nhân",
-  departmentEvaluations: "KPI phòng",
-  accounts: "Tài khoản",
-  supportRequests: "Yêu cầu hỗ trợ",
-  notifications: "Trung tâm thông báo",
-  activityLog: "Lịch sử hoạt động",
-  systemSettings: "Cấu hình hệ thống",
-});
-const SHARED_SYNC_FIELD_LABELS = Object.freeze({
-  moduleSettings: "Phân quyền chức năng",
-  systemCustomization: "Tùy biến giao diện",
-  departments: "Danh mục phòng ban",
-  roles: "Danh mục chức vụ/KPI",
-  behaviorRules: "Quy tắc hành vi",
-  importedPeopleVersion: "Phiên bản dữ liệu nhân sự",
-  canBoGpmbKpiCatalogVersion: "Danh mục KPI cán bộ GPMB",
-  nhanVienTongHopGpmbKpiCatalogVersion: "Danh mục KPI tổng hợp GPMB",
-  sectionHeadKpiCatalogVersion: "Danh mục KPI trưởng nhóm",
-  personalKpiClassificationVersion: "Quy tắc xếp loại KPI cá nhân",
-  kpiPeriodLocks: "Chốt kỳ KPI",
-  deletedIds: "Nhật ký dữ liệu đã xóa",
-});
 function debounce(fn, delay = 200) {
   let timer;
   return function (...args) {
@@ -1120,7 +1073,6 @@ const printableSections = [
   { id: "archive", label: "Lưu Trữ" },
   { id: "people", label: "Nhân sự" },
   { id: "tasks", label: "Công việc" },
-  { id: "public-investment-projects", label: "Dự án đầu tư công" },
   { id: "department-evaluations", label: "KPI phòng" },
   { id: "evaluations", label: "KPI cá nhân" },
   { id: "history", label: "Lịch sử" },
@@ -1134,7 +1086,6 @@ const systemModules = [
   { id: "archive", label: "Lưu Trữ", note: "Kho hồ sơ dự án, nhân sự, văn bản và công văn." },
   { id: "people", label: "Nhân sự", note: "Hồ sơ nhân sự toàn Ban và thông tin hợp đồng, lương." },
   { id: "tasks", label: "Công việc", note: "Danh mục công việc, hồ sơ và tiến độ." },
-  { id: "public-investment-projects", label: "Dự án đầu tư công", note: "Quản lý thực hiện, hồ sơ số, thẩm định, pháp lý, tiến độ, liên kết và vướng mắc dự án." },
   { id: "calendar", label: "Lịch công việc", note: "Lịch tuần, cuộc họp, kết luận và nhắc lịch." },
   { id: "department-evaluations", label: "KPI phòng", note: "Dữ liệu hoạt động và chấm điểm KPI cấp phòng." },
   { id: "evaluations", label: "KPI cá nhân", note: "Chấm điểm KPI cá nhân và kết quả thi đua tháng." },
@@ -1152,7 +1103,6 @@ const moduleDefaultRoleAccess = {
   archive: [...moduleAccessRoles],
   people: ["director", "manager", "deputy_manager"],
   tasks: [...moduleAccessRoles],
-  "public-investment-projects": [...moduleAccessRoles],
   calendar: [...moduleAccessRoles],
   "department-evaluations": ["director", "manager", "deputy_manager"],
   evaluations: [...moduleAccessRoles],
@@ -1161,7 +1111,7 @@ const moduleDefaultRoleAccess = {
   rules: [...moduleAccessRoles],
   help: [...moduleAccessRoles],
 };
-const MODULE_SETTINGS_VERSION = 6;
+const MODULE_SETTINGS_VERSION = 3;
 
 const GPMB_LEGACY_WORKFLOW_TEMPLATE = Object.freeze([
   { id: "plan", title: "Xây dựng kế hoạch thu hồi đất", category: "Điều tra, kiểm đếm đất đai / Trích đo, quy chủ", owner: "Phòng GPMB", documents: "Kế hoạch thu hồi đất", days: 7 },
@@ -1301,10 +1251,6 @@ function createPersonnelAccount(person, accounts) {
 }
 
 function syncPersonnelAccounts() {
-  // Creating or relinking personnel accounts is an administrator operation on
-  // the shared server. Other roles may still edit personnel, but must not add
-  // an account mutation to the same patch and trigger an avoidable rejection.
-  if (sharedSync.session && !isOfflineFileRuntime() && !isAdmin()) return false;
   if (!Array.isArray(state.people) || !state.people.length) return false;
   if (!Array.isArray(state.accounts)) state.accounts = [];
   let changed = false;
@@ -1376,14 +1322,7 @@ function normalizeModuleSettings(settings = {}) {
   const defaults = defaultModuleSettings();
   const migrateLegacyDefaults = Number(settings?.schemaVersion || 0) < MODULE_SETTINGS_VERSION;
   systemModules.forEach((module) => {
-    let saved = settings?.[module.id] || {};
-    if (migrateLegacyDefaults && module.id === PUBLIC_INVESTMENT_HUB_VIEW && settings?.[PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW]) {
-      const legacy = settings[PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW];
-      saved = {
-        enabled: saved.enabled !== false || legacy.enabled !== false,
-        roles: Object.fromEntries(moduleAccessRoles.map((role) => [role, saved?.roles?.[role] === true || legacy?.roles?.[role] === true])),
-      };
-    }
+    const saved = settings?.[module.id] || {};
     const roles = defaultModuleRoleSettings(module.id);
     moduleAccessRoles.forEach((role) => {
       if (migrateLegacyDefaults && saved?.roles?.[role] === false) roles[role] = false;
@@ -1567,16 +1506,8 @@ function systemSettingId(key) {
   return `system-setting:${String(key || "").replace(/[^a-zA-Z0-9_.:-]/g, "-")}`;
 }
 
-function canonicalSystemSettingKey(value) {
-  const key = String(value || "").trim();
-  const legacyPrefix = `module.${PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW}.`;
-  return key.startsWith(legacyPrefix)
-    ? `module.${PUBLIC_INVESTMENT_HUB_VIEW}.${key.slice(legacyPrefix.length)}`
-    : key;
-}
-
 function systemSettingKeyFromRecord(record) {
-  return canonicalSystemSettingKey(record?.key);
+  return String(record?.key || "").trim();
 }
 
 function systemSettingKeys() {
@@ -1609,18 +1540,9 @@ function systemSettingValueMap(source = {}) {
 
 function systemSettingRecordsFromState(source = {}, existingRecords = source.systemSettings) {
   const values = systemSettingValueMap(source);
-  const existing = new Map();
-  (Array.isArray(existingRecords) ? existingRecords : [])
+  const existing = new Map((Array.isArray(existingRecords) ? existingRecords : [])
     .filter((record) => record && typeof record === "object")
-    .forEach((record) => {
-      const rawKey = String(record.key || "").trim();
-      const key = canonicalSystemSettingKey(rawKey);
-      if (!key) return;
-      const normalized = { ...record, id: systemSettingId(key), key };
-      const saved = existing.get(key);
-      // The current unified record wins when a snapshot still contains both keys.
-      if (!saved || rawKey === key || String(saved.key || "") !== key) existing.set(key, normalized);
-    });
+    .map((record) => [systemSettingKeyFromRecord(record), record]));
   return systemSettingKeys().map((key) => {
     const previous = existing.get(key) || {};
     return {
@@ -1638,7 +1560,7 @@ function systemSettingRecordsFromState(source = {}, existingRecords = source.sys
 }
 
 function applySystemSettingRecordToState(target, record) {
-  const key = canonicalSystemSettingKey(record?.key);
+  const key = systemSettingKeyFromRecord(record);
   if (!key || !record || !Object.prototype.hasOwnProperty.call(record, "value")) return;
   const value = cloneStatePayload(record.value);
   const moduleMatch = key.match(/^module\.([^\.]+)\.(enabled|role)\.?(.*)$/);
@@ -1739,8 +1661,6 @@ let lunaRealtimeModulePromise = null;
 let lunaRealtimeClient = null;
 let lunaRealtimeChannel = null;
 let lunaRealtimeConnectPromise = null;
-let lunaRealtimeDisconnectPromise = Promise.resolve();
-let lunaRealtimeGeneration = 0;
 let lunaRealtimeRetryTimer = 0;
 let lunaAnnouncementRefreshTimer = 0;
 let lunaAnnouncementWakeTimer = 0;
@@ -1761,8 +1681,8 @@ let bulletinMediaDraft = [];
 let archiveFileDraft = [];
 let bulletinResizeRefreshQueued = false;
 let taskAttachmentDraft = [];
+let assignmentAttachmentDraft = [];
 let taskBulkImportState = { rows: [], errors: [], fileName: "" };
-let taskBulkImportReadGeneration = 0;
 let taskDetailInlineEditor = null;
 let personDetailInlineEditor = null;
 let employeeHandoverDraft = null;
@@ -1835,8 +1755,6 @@ const sharedSync = {
   baseState: null,
   serverBaseState: null,
   deploymentVersion: "",
-  taskQuerySupported: false,
-  taskActivityReceiptsSupported: false,
   calendarEventsSupported: false,
   notificationsSupported: false,
   lunaBroadcastSupported: false,
@@ -1890,6 +1808,7 @@ const taskBlockerLabels = {
   resolved: "Đã gỡ trở ngại",
 };
 const taskStatuses = [TASK_STATUS_PREPARING, "Đang thực hiện", "Hoàn thành", "Quá hạn"];
+const TASK_KIND_ASSIGNED = "assigned";
 const TASK_KIND_REGULAR = "regular";
 const taskKindLabels = {
   [TASK_KIND_REGULAR]: "Danh mục nhiệm vụ",
@@ -2508,7 +2427,7 @@ function storedFileDisplayUrl(file, dataUrl) {
 function taskAttachmentByKey(key) {
   const normalizedKey = String(key || "");
   if (!normalizedKey) return null;
-  const draft = taskAttachmentDraft.find((file) => storedFileKey(file) === normalizedKey);
+  const draft = [...taskAttachmentDraft, ...assignmentAttachmentDraft].find((file) => storedFileKey(file) === normalizedKey);
   if (draft) return draft;
   for (const task of state.tasks || []) {
     const found = (task.attachments || []).find((file) => storedFileKey(file) === normalizedKey);
@@ -2735,9 +2654,6 @@ function defaultStatePayload() {
     people: [],
     tasks: [],
     gpmbWorkflows: [],
-    gpmbCases: [],
-    publicInvestmentAppraisals: [],
-    publicInvestmentProjects: [],
     calendarEvents: [],
     calendarDirectory: [],
     projectCatalog: [],
@@ -2824,17 +2740,6 @@ const GPMB_STEP_WAITING = "waiting";
 const GPMB_STEP_ACTIVE = "active";
 const GPMB_STEP_COMPLETED = "completed";
 const GPMB_STEP_SKIPPED = "skipped";
-const GPMB_CASE_STATUS_NEW = "new";
-const GPMB_CASE_STATUS_PROCESSING = "processing";
-const GPMB_CASE_STATUS_BLOCKED = "blocked";
-const GPMB_CASE_STATUS_COMPLETED = "completed";
-const GPMB_CASE_NOTE_HISTORY_LIMIT = 200;
-const GPMB_CASE_STATUS_VALUES = [
-  GPMB_CASE_STATUS_NEW,
-  GPMB_CASE_STATUS_PROCESSING,
-  GPMB_CASE_STATUS_BLOCKED,
-  GPMB_CASE_STATUS_COMPLETED,
-];
 
 function gpmbIsoDate(value) {
   const date = String(value || "").trim();
@@ -3018,216 +2923,6 @@ function normalizeGpmbWorkflows(workflows = [], projectCatalog = []) {
     });
 }
 
-function gpmbCasePlainText(value, maxLength = 240, multiline = false) {
-  const source = String(value || "").trim();
-  const normalized = multiline
-    ? source.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n")
-    : source.replace(/\s+/g, " ");
-  return normalized.slice(0, maxLength);
-}
-
-function gpmbCaseArea(value) {
-  const normalized = String(value ?? "").trim().replace(",", ".");
-  if (!normalized) return "";
-  const area = Number(normalized);
-  return Number.isFinite(area) && area >= 0 && area <= 1000000000
-    ? Math.round(area * 100) / 100
-    : "";
-}
-
-function gpmbCaseNoteHistory(history = [], fallbackRecord = null) {
-  const rows = (Array.isArray(history) ? history : [])
-    .filter((item) => item && typeof item === "object")
-    .map((item, index) => ({
-      id: String(item.id || `gpmb-case-note-${index}`),
-      note: gpmbCasePlainText(item.note, 4000, true),
-      createdAt: String(item.createdAt || ""),
-      createdBy: gpmbCasePlainText(item.createdBy, 160),
-      createdById: String(item.createdById || ""),
-    }))
-    .filter((item) => item.createdAt || item.note || item.createdBy);
-  if (!rows.length && fallbackRecord && gpmbCasePlainText(fallbackRecord.note, 4000, true)) {
-    rows.push({
-      id: `gpmb-case-note-legacy-${String(fallbackRecord.id || "record")}`,
-      note: gpmbCasePlainText(fallbackRecord.note, 4000, true),
-      createdAt: String(fallbackRecord.updatedAt || fallbackRecord.createdAt || ""),
-      createdBy: gpmbCasePlainText(fallbackRecord.updatedBy || fallbackRecord.createdBy || "Không rõ tài khoản", 160),
-      createdById: String(fallbackRecord.updatedById || fallbackRecord.createdById || ""),
-    });
-  }
-  return rows
-    .sort((left, right) => String(left.createdAt || "").localeCompare(String(right.createdAt || "")))
-    .slice(-GPMB_CASE_NOTE_HISTORY_LIMIT);
-}
-
-function gpmbCaseEnabledSteps(workflow) {
-  return (workflow?.steps || []).filter((step) => step?.id && step.status !== GPMB_STEP_SKIPPED);
-}
-
-function normalizeGpmbCases(cases = [], workflows = []) {
-  const workflowsById = new Map((Array.isArray(workflows) ? workflows : []).map((workflow) => [String(workflow.id || ""), workflow]));
-  const usedCaseCodes = new Set();
-  return (Array.isArray(cases) ? cases : [])
-    .filter((item) => item && typeof item === "object" && String(item.id || "").trim())
-    .map((item) => {
-      const workflow = workflowsById.get(String(item.workflowId || ""));
-      if (!workflow) return null;
-      const enabledSteps = gpmbCaseEnabledSteps(workflow);
-      const requestedStepId = String(item.currentStepId || "");
-      const currentStepId = enabledSteps.some((step) => step.id === requestedStepId)
-        ? requestedStepId
-        : String(workflow.currentStepId || enabledSteps[0]?.id || "");
-      const rawCode = gpmbCasePlainText(item.caseCode, 80).toUpperCase();
-      const duplicateKey = `${workflow.id}:${rawCode.toLocaleLowerCase("vi")}`;
-      const caseCode = rawCode && !usedCaseCodes.has(duplicateKey) ? rawCode : String(item.id || "").slice(-8).toUpperCase();
-      usedCaseCodes.add(`${workflow.id}:${caseCode.toLocaleLowerCase("vi")}`);
-      const status = GPMB_CASE_STATUS_VALUES.includes(String(item.status || ""))
-        ? String(item.status)
-        : GPMB_CASE_STATUS_NEW;
-      return {
-        ...item,
-        workflowId: workflow.id,
-        projectId: workflow.projectId || "",
-        projectName: workflow.projectName || "",
-        caseCode,
-        subjectType: ["household", "organization", "land_parcel"].includes(String(item.subjectType || ""))
-          ? String(item.subjectType)
-          : "household",
-        subjectName: gpmbCasePlainText(item.subjectName, 180),
-        representative: gpmbCasePlainText(item.representative, 120),
-        phone: gpmbCasePlainText(item.phone, 30),
-        mapSheet: gpmbCasePlainText(item.mapSheet, 80),
-        parcelNumber: gpmbCasePlainText(item.parcelNumber, 120),
-        areaM2: gpmbCaseArea(item.areaM2),
-        address: gpmbCasePlainText(item.address, 260),
-        currentStepId,
-        status,
-        note: gpmbCasePlainText(item.note, 4000, true),
-        noteHistory: gpmbCaseNoteHistory(item.noteHistory, item),
-      };
-    })
-    .filter(Boolean);
-}
-
-const PUBLIC_INVESTMENT_APPRAISAL_TEMPLATE_VERSION = 1;
-const PUBLIC_INVESTMENT_APPRAISAL_STATUS_VALUES = ["draft", "reviewing", "supplement", "completed", "rejected"];
-const PUBLIC_INVESTMENT_APPRAISAL_CHECK_VALUES = ["pending", "pass", "supplement", "fail", "na"];
-const PUBLIC_INVESTMENT_APPRAISAL_CHECKLIST = Object.freeze([
-  { id: "legal", group: "Pháp lý và thẩm quyền", title: "Hồ sơ pháp lý, thẩm quyền quyết định và trình tự lập dự án", basis: "Kiểm tra tính đầy đủ, hợp lệ và đúng thẩm quyền." },
-  { id: "planning", group: "Pháp lý và thẩm quyền", title: "Sự phù hợp với quy hoạch, kế hoạch và chương trình đầu tư công", basis: "Đối chiếu quy hoạch và danh mục kế hoạch vốn có liên quan." },
-  { id: "necessity", group: "Sự cần thiết và mục tiêu", title: "Sự cần thiết đầu tư, mục tiêu và đối tượng thụ hưởng", basis: "Làm rõ vấn đề cần giải quyết và kết quả đầu ra." },
-  { id: "scale", group: "Sự cần thiết và mục tiêu", title: "Quy mô, địa điểm và phương án đầu tư", basis: "Đánh giá sự phù hợp giữa mục tiêu, quy mô và nhu cầu sử dụng." },
-  { id: "land", group: "Đất đai, GPMB và môi trường", title: "Nhu cầu sử dụng đất, hiện trạng và phương án GPMB", basis: "Đối chiếu hồ sơ đất đai, GPMB và khả năng bàn giao mặt bằng." },
-  { id: "environment", group: "Đất đai, GPMB và môi trường", title: "Môi trường, phòng cháy chữa cháy và yêu cầu chuyên ngành", basis: "Xác định thủ tục, giấy phép và rủi ro chuyên ngành cần hoàn thành." },
-  { id: "technical", group: "Giải pháp và tiến độ", title: "Giải pháp kỹ thuật, công nghệ, thiết kế và tiêu chuẩn áp dụng", basis: "Đánh giá phương án kỹ thuật và cấu phần xây dựng nếu có." },
-  { id: "schedule", group: "Giải pháp và tiến độ", title: "Tiến độ, phân kỳ đầu tư và khả năng tổ chức thực hiện", basis: "Kiểm tra tính khả thi của mốc triển khai và nguồn lực." },
-  { id: "cost", group: "Tổng mức đầu tư và nguồn vốn", title: "Tổng mức đầu tư, cơ cấu chi phí và cơ sở xác định", basis: "Đối chiếu khối lượng, suất vốn, định mức và dự phòng." },
-  { id: "capital", group: "Tổng mức đầu tư và nguồn vốn", title: "Nguồn vốn, khả năng cân đối và kế hoạch bố trí vốn", basis: "Đánh giá tính chắc chắn của nguồn vốn và tiến độ giải ngân." },
-  { id: "effectiveness", group: "Hiệu quả và rủi ro", title: "Hiệu quả kinh tế - xã hội và chỉ tiêu đánh giá", basis: "Làm rõ lợi ích, tác động và khả năng đạt mục tiêu." },
-  { id: "risk", group: "Hiệu quả và rủi ro", title: "Rủi ro, điều kiện thực hiện và kiến nghị kiểm soát", basis: "Nhận diện rủi ro chính, trách nhiệm và biện pháp xử lý." },
-]);
-
-function publicInvestmentAppraisalText(value, maxLength = 240, multiline = false) {
-  const source = String(value || "").trim();
-  const normalized = multiline
-    ? source.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n")
-    : source.replace(/\s+/g, " ");
-  return normalized.slice(0, maxLength);
-}
-
-function publicInvestmentAppraisalIds(value, limit = 100) {
-  return [...new Set((Array.isArray(value) ? value : []).map((item) => String(item || "").trim()).filter(Boolean))].slice(0, limit);
-}
-
-function normalizePublicInvestmentAppraisalChecklist(value = []) {
-  const saved = new Map((Array.isArray(value) ? value : [])
-    .filter((item) => item && typeof item === "object")
-    .map((item) => [String(item.id || ""), item]));
-  return PUBLIC_INVESTMENT_APPRAISAL_CHECKLIST.map((template) => {
-    const item = saved.get(template.id) || {};
-    const status = PUBLIC_INVESTMENT_APPRAISAL_CHECK_VALUES.includes(String(item.status || "")) ? String(item.status) : "pending";
-    return {
-      id: template.id,
-      status,
-      note: publicInvestmentAppraisalText(item.note, 3000, true),
-    };
-  });
-}
-
-function normalizePublicInvestmentAppraisalOpinions(value = []) {
-  return (Array.isArray(value) ? value : [])
-    .filter((item) => item && typeof item === "object")
-    .map((item, index) => ({
-      id: String(item.id || `appraisal-opinion-${index}`),
-      unit: publicInvestmentAppraisalText(item.unit, 160),
-      personId: String(item.personId || ""),
-      dueDate: gpmbIsoDate(item.dueDate),
-      status: ["pending", "received"].includes(String(item.status || "")) ? String(item.status) : "pending",
-      response: publicInvestmentAppraisalText(item.response, 4000, true),
-      requestedAt: String(item.requestedAt || ""),
-      respondedAt: String(item.respondedAt || ""),
-    }))
-    .filter((item) => item.unit || item.personId)
-    .slice(-50);
-}
-
-function normalizePublicInvestmentAppraisalHistory(value = []) {
-  return (Array.isArray(value) ? value : [])
-    .filter((item) => item && typeof item === "object")
-    .map((item, index) => ({
-      id: String(item.id || `appraisal-history-${index}`),
-      action: publicInvestmentAppraisalText(item.action, 180),
-      details: publicInvestmentAppraisalText(item.details, 1000, true),
-      createdAt: String(item.createdAt || ""),
-      createdBy: publicInvestmentAppraisalText(item.createdBy, 160),
-      createdById: String(item.createdById || ""),
-    }))
-    .filter((item) => item.action || item.createdAt)
-    .slice(-200);
-}
-
-function normalizePublicInvestmentAppraisals(appraisals = [], projects = []) {
-  const projectByIdentifier = new Map((Array.isArray(projects) ? projects : []).map((project) => [String(project.id || ""), project]));
-  const usedCodes = new Set();
-  return (Array.isArray(appraisals) ? appraisals : [])
-    .filter((item) => item && typeof item === "object" && String(item.id || "").trim())
-    .map((item) => {
-      const project = projectByIdentifier.get(String(item.projectId || ""));
-      if (!project) return null;
-      const rawCode = publicInvestmentAppraisalText(item.code, 80).toUpperCase();
-      const codeKey = rawCode.toLocaleLowerCase("vi");
-      if (!rawCode || usedCodes.has(codeKey)) return null;
-      usedCodes.add(codeKey);
-      return {
-        ...item,
-        projectId: project.id,
-        projectName: String(project.name || ""),
-        code: rawCode,
-        title: publicInvestmentAppraisalText(item.title, 240),
-        stage: ["investment-policy", "investment-decision", "adjustment"].includes(String(item.stage || "")) ? String(item.stage) : "investment-decision",
-        projectGroup: ["A", "B", "C", "other"].includes(String(item.projectGroup || "")) ? String(item.projectGroup) : "C",
-        sector: publicInvestmentAppraisalText(item.sector, 160),
-        authority: publicInvestmentAppraisalText(item.authority, 180),
-        capitalSource: publicInvestmentAppraisalText(item.capitalSource, 220),
-        hasConstructionComponent: item.hasConstructionComponent === true,
-        receivedDate: gpmbIsoDate(item.receivedDate),
-        dueDate: gpmbIsoDate(item.dueDate),
-        status: PUBLIC_INVESTMENT_APPRAISAL_STATUS_VALUES.includes(String(item.status || "")) ? String(item.status) : "draft",
-        departmentId: String(item.departmentId || ""),
-        leadAppraiserId: String(item.leadAppraiserId || ""),
-        assigneeIds: publicInvestmentAppraisalIds(item.assigneeIds).filter((id) => id !== String(item.leadAppraiserId || "")),
-        taskId: String(item.taskId || ""),
-        archiveRecordIds: publicInvestmentAppraisalIds(item.archiveRecordIds),
-        templateVersion: PUBLIC_INVESTMENT_APPRAISAL_TEMPLATE_VERSION,
-        checklist: normalizePublicInvestmentAppraisalChecklist(item.checklist),
-        opinions: normalizePublicInvestmentAppraisalOpinions(item.opinions),
-        conclusion: publicInvestmentAppraisalText(item.conclusion, 12000, true),
-        history: normalizePublicInvestmentAppraisalHistory(item.history),
-      };
-    })
-    .filter(Boolean);
-}
-
 function normalizeGpmbTaskCategories(tasks = []) {
   return (Array.isArray(tasks) ? tasks : []).map((task) => {
     if (!isGpmbWorkflowTask(task)) return task;
@@ -3264,7 +2959,7 @@ function projectNameForTask(task) {
   return projectById(task?.projectId)?.name || normalizedProjectCatalogName(task?.projectName);
 }
 
-function isRetiredLegacyTaskRecord(task) {
+function isRetiredAssignmentTaskRecord(task) {
   if (!task || typeof task !== "object") return false;
   const kind = String(task.kind || task.taskKind || "").trim().toLowerCase();
   return kind === "assigned" || (!kind && Boolean(task.assignedById || task.assignedAt || task.responseStatus || task.responseAt));
@@ -3288,23 +2983,17 @@ function normalizeStatePayload(parsed) {
     ? fallback.accounts
     : sourceAccounts;
   const sourceTasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
-  const retiredLegacyTaskIds = new Set(
-    sourceTasks.filter((task) => isRetiredLegacyTaskRecord(task)).map((task) => String(task?.id || "")).filter(Boolean),
+  const retiredAssignmentTaskIds = new Set(
+    sourceTasks.filter((task) => isRetiredAssignmentTaskRecord(task)).map((task) => String(task?.id || "")).filter(Boolean),
   );
-  const tasks = sourceTasks.filter((task) => !isRetiredLegacyTaskRecord(task));
+  const tasks = sourceTasks.filter((task) => !isRetiredAssignmentTaskRecord(task));
   const projectCatalog = normalizeProjectCatalog(parsed.projectCatalog, tasks);
   const gpmbWorkflows = normalizeGpmbWorkflows(parsed.gpmbWorkflows, projectCatalog);
-  const gpmbCases = normalizeGpmbCases(parsed.gpmbCases, gpmbWorkflows);
-  const publicInvestmentAppraisals = normalizePublicInvestmentAppraisals(parsed.publicInvestmentAppraisals, projectCatalog);
-  const publicInvestmentProjects = window.PublicInvestmentProjects?.normalizeCollection?.(parsed.publicInvestmentProjects, projectCatalog) || [];
   const normalized = {
     activePeriod: parsed.activePeriod || fallback.activePeriod,
     people: Array.isArray(parsed.people) ? parsed.people : [],
     tasks: normalizeGpmbTaskCategories(normalizeTaskProjectLinks(tasks, projectCatalog)),
     gpmbWorkflows,
-    gpmbCases,
-    publicInvestmentAppraisals,
-    publicInvestmentProjects,
     calendarEvents: Array.isArray(parsed.calendarEvents) ? parsed.calendarEvents.filter((event) => event && typeof event === "object" && event.id) : [],
     calendarDirectory: Array.isArray(parsed.calendarDirectory) ? parsed.calendarDirectory : [],
     projectCatalog,
@@ -3326,7 +3015,7 @@ function normalizeStatePayload(parsed) {
     roles: normalizeRolesCatalog(parsed.roles),
     behaviorRules: normalizeBehaviorRulesCatalog(parsed.behaviorRules),
     activityLog: Array.isArray(parsed.activityLog)
-      ? parsed.activityLog.filter((entry) => !retiredLegacyTaskIds.has(String(entry?.targetId || "")))
+      ? parsed.activityLog.filter((entry) => !retiredAssignmentTaskIds.has(String(entry?.targetId || "")))
       : [],
     importedPeopleVersion: parsed.importedPeopleVersion || "",
     canBoGpmbKpiCatalogVersion: parsed.canBoGpmbKpiCatalogVersion || "",
@@ -3625,10 +3314,7 @@ async function discardUntrustedSharedChanges(reason) {
 }
 
 function isOfflineFileRuntime() {
-  if (window.location.protocol === "file:") return true;
-  const loopbackHosts = new Set(["localhost", "127.0.0.1", "::1"]);
-  return loopbackHosts.has(window.location.hostname)
-    && new URLSearchParams(window.location.search).get("offline") === "1";
+  return window.location.protocol === "file:";
 }
 
 function sharedSyncSupported() {
@@ -4578,8 +4264,6 @@ async function probeSharedSync({ force = false } = {}) {
     sharedSync.available = response.ok && payload?.available === true;
     sharedSync.initialized = sharedSync.available ? Boolean(payload?.initialized) : null;
     sharedSync.deploymentVersion = sharedSync.available ? String(payload?.deploymentVersion || "") : "";
-    sharedSync.taskQuerySupported = sharedSync.available && payload?.taskQueries === "task-page-v1";
-    sharedSync.taskActivityReceiptsSupported = sharedSync.available && payload?.taskActivityReceipts === "task-activity-receipt-v1";
     sharedSync.calendarEventsSupported = sharedSync.available && payload?.calendarEvents === true;
     sharedSync.notificationsSupported = sharedSync.available && payload?.notifications === true;
     sharedSync.lunaBroadcastSupported = sharedSync.available && payload?.lunaBroadcast === true;
@@ -4599,12 +4283,10 @@ function stopLunaAnnouncementRealtime() {
   const channel = lunaRealtimeChannel;
   const client = lunaRealtimeClient;
   lunaRealtimeChannel = null;
-  lunaRealtimeGeneration += 1;
+  lunaRealtimeClient = null;
   if (channel && client) {
-    lunaRealtimeDisconnectPromise = lunaRealtimeDisconnectPromise.then(async () => {
-      try { await client.removeChannel(channel); } catch { /* Polling remains available. */ }
-      client.realtime.disconnect();
-    });
+    void client.removeChannel(channel).catch(() => {});
+    client.realtime.disconnect();
   }
 }
 
@@ -4621,40 +4303,28 @@ async function ensureLunaAnnouncementRealtimeConnection() {
     stopLunaAnnouncementRealtime();
     return;
   }
-  if (lunaRealtimeChannel) return;
-  if (lunaRealtimeConnectPromise) return await lunaRealtimeConnectPromise;
-  const generation = lunaRealtimeGeneration;
-  const actorId = String(currentAccount()?.id || "");
-  const sessionToken = sharedSync.sessionToken;
-  const isCurrent = () => generation === lunaRealtimeGeneration
-    && actorId === String(currentAccount()?.id || "") && sharedSync.session
-    && sessionToken === sharedSync.sessionToken && sharedSync.lunaBroadcastSupported === true;
+  if (lunaRealtimeChannel || lunaRealtimeConnectPromise) return;
   lunaRealtimeConnectPromise = (async () => {
     const config = supabaseSyncConfig();
     if (!config) return;
-    lunaRealtimeModulePromise ||= import("https://esm.sh/@supabase/supabase-js@2.107.0?bundle").catch((error) => {
-      lunaRealtimeModulePromise = null;
-      throw error;
-    });
+    lunaRealtimeModulePromise ||= import("https://esm.sh/@supabase/supabase-js@2.107.0?bundle");
     const { createClient } = await lunaRealtimeModulePromise;
-    await lunaRealtimeDisconnectPromise;
-    if (!isCurrent()) return;
-    const client = lunaRealtimeClient ||= createClient(config.projectUrl, config.publishableKey, {
-      auth: { storageKey: "qlda-luna-realtime", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    if (!currentAccount() || !sharedSync.session || sharedSync.lunaBroadcastSupported !== true) return;
+    const client = createClient(config.projectUrl, config.publishableKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       realtime: { params: { eventsPerSecond: 2 } },
     });
     const channel = client.channel(LUNA_ANNOUNCEMENT_TOPIC, {
       config: { private: true, broadcast: { self: false } },
     });
     channel.on("broadcast", { event: "announcement" }, ({ payload }) => {
-      if (!isCurrent() || lunaRealtimeChannel !== channel) return;
       const announcementId = String(payload?.announcementId || "");
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(announcementId)) return;
       queueLunaAnnouncementRefresh();
     });
+    lunaRealtimeClient = client;
     lunaRealtimeChannel = channel;
     channel.subscribe((status) => {
-      if (!isCurrent() || lunaRealtimeChannel !== channel) return;
       if (status === "SUBSCRIBED") {
         if (lunaRealtimeRetryTimer) window.clearTimeout(lunaRealtimeRetryTimer);
         lunaRealtimeRetryTimer = 0;
@@ -4664,14 +4334,10 @@ async function ensureLunaAnnouncementRealtimeConnection() {
       }
     });
   })().catch(() => {
-    if (!isCurrent()) return;
     stopLunaAnnouncementRealtime();
     scheduleLunaAnnouncementRealtimeRetry();
   }).finally(() => {
     lunaRealtimeConnectPromise = null;
-    if (!lunaRealtimeChannel && currentAccount() && sharedSync.session && sharedSync.lunaBroadcastSupported === true) {
-      scheduleLunaAnnouncementRealtimeRetry();
-    }
   });
   await lunaRealtimeConnectPromise;
 }
@@ -4709,11 +4375,6 @@ function deploymentVersionAtLeast(actual, required) {
 function sharedSyncSupportsTaskProgressLifecycle() {
   if (!usingSupabaseSync()) return true;
   return deploymentVersionAtLeast(sharedSync.deploymentVersion, "2026.08.21.1");
-}
-
-function sharedSyncSupportsTaskMutationContract() {
-  if (!usingSupabaseSync()) return true;
-  return deploymentVersionAtLeast(sharedSync.deploymentVersion, TASK_MUTATION_DEPLOYMENT_VERSION);
 }
 
 function sharedSyncSupportsTaskCompletionRecovery() {
@@ -5386,6 +5047,21 @@ function sharedPatchOperationCount(patch) {
 }
 
 function sharedDeniedChangeMessage(deniedChanges, snapshot) {
+  const labels = {
+    people: "Nhân sự",
+    tasks: "Công việc",
+    projectCatalog: "Danh mục dự án",
+    bulletins: "Bảng tin",
+    archiveRecords: "Lưu trữ",
+    evaluations: "KPI cá nhân",
+    departmentEvaluations: "KPI phòng",
+    accounts: "Tài khoản",
+    supportRequests: "Yêu cầu hỗ trợ",
+    calendarEvents: "Lịch công việc",
+    activityLog: "Lịch sử hoạt động",
+    systemSettings: "Cấu hình hệ thống",
+    field: "Cấu hình hệ thống",
+  };
   const changes = Array.isArray(deniedChanges) ? deniedChanges : [];
   const settingConflicts = changes.filter((change) => change.scope === "systemSettings" && change.settingKey);
   if (settingConflicts.length) {
@@ -5395,10 +5071,7 @@ function sharedDeniedChangeMessage(deniedChanges, snapshot) {
       return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
     };
     const details = settingConflicts.slice(0, 3).map((change) => {
-      const legacyAppraisalSetting = String(change.settingKey || "").includes(PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW);
-      const label = legacyAppraisalSetting
-        ? (String(change.settingKey || "").includes(".role.") ? "Quyền Dự án đầu tư công" : "Bật mục Dự án đầu tư công")
-        : change.settingLabel || change.settingKey;
+      const label = change.settingLabel || change.settingKey;
       const actor = change.serverUpdatedBy || change.serverUpdatedByUsername || "tài khoản khác";
       const version = Number(change.serverVersion) > 0 ? ` phiên bản ${change.serverVersion}` : "";
       return `“${label}” đã được ${actor} cập nhật lúc ${formatTime(change.serverUpdatedAt)}${version}`;
@@ -5407,11 +5080,7 @@ function sharedDeniedChangeMessage(deniedChanges, snapshot) {
     return `${details.join("; ")}${suffix}. Thay đổi trùng thiết lập trên thiết bị này chưa được lưu; các thiết lập không trùng đã được gộp.`;
   }
   const conflictOnly = changes.length > 0 && changes.every((change) => change.reason === "Record changed by another user." || change.reason === "Field changed by another user.");
-  const deniedTargetLabel = (change) => {
-    if (change?.scope === "field") return SHARED_SYNC_FIELD_LABELS[change.id] || `Cấu hình (${change.id || "không xác định"})`;
-    return SHARED_SYNC_SCOPE_LABELS[change?.scope] || `Dữ liệu (${change?.scope || "không xác định"})`;
-  };
-  const targets = [...new Set(changes.map(deniedTargetLabel))].slice(0, 3);
+  const targets = [...new Set(changes.map((change) => labels[change.scope] || "Dữ liệu hệ thống"))].slice(0, 3);
   const targetText = targets.length ? targets.join(", ") : "một số dữ liệu";
   if (conflictOnly) {
     return `${targetText} đã được cập nhật từ thiết bị khác trước khi lưu. Hệ thống đã tải lại kết quả mới nhất từ máy chủ.`;
@@ -5429,29 +5098,11 @@ function sharedDeniedChangeMessage(deniedChanges, snapshot) {
   if (changes.some((change) => change.scope === "tasks" && change.reason === "Task module is not available to this account.")) {
     return "Tài khoản chưa được bật quyền truy cập mục Công việc. Quản trị viên cần kiểm tra Cấu hình hệ thống > Phân quyền chức năng.";
   }
-  if (changes.some((change) => change.scope === "tasks" && change.reason === "Invalid GPMB task progress update.")) {
-    return "Máy chủ không chấp nhận cập nhật tiến độ GPMB. Hãy tải lại dữ liệu, kiểm tra tài khoản là người thực hiện/người phối hợp hoặc quản lý đúng phòng ban rồi cập nhật lại; thông tin quy trình và thời hạn bước phải chỉnh trong Quản lý GPMB.";
-  }
   if (changes.some((change) => change.scope === "tasks" && change.reason === "Task update is outside account scope.")) {
     return "Máy chủ không nhận diện tài khoản thuộc phạm vi công việc này. Hãy kiểm tra liên kết tài khoản với nhân sự, người thực hiện/phối hợp và phòng ban của công việc.";
   }
   if (changes.some((change) => change.scope === "tasks" && change.reason === "Permission denied.")) {
     return "Máy chủ từ chối thao tác theo quyền hoặc phạm vi công việc của tài khoản. Hãy kiểm tra người thực hiện, người phối hợp, phòng ban và quyền truy cập mục Công việc.";
-  }
-  if (changes.some((change) => change.scope === "notifications" && change.reason === "Invalid notification acknowledgement.")) {
-    return "Máy chủ không chấp nhận trạng thái đã xem/đã ẩn của thông báo vì thông báo nguồn đã thay đổi hoặc không thuộc tài khoản hiện tại. Danh sách thông báo mới nhất đã được tải lại.";
-  }
-  if (changes.some((change) => change.scope === "gpmbWorkflows" && change.reason === "GPMB workflow update is outside account scope.")) {
-    return "Máy chủ không chấp nhận thay đổi Quy trình GPMB vì tài khoản không có quyền điều hành GPMB trong phạm vi này. Dữ liệu mới nhất đã được tải lại.";
-  }
-  if (changes.some((change) => change.scope === "gpmbCases" && change.reason === "GPMB case update is outside account scope.")) {
-    return "Máy chủ không chấp nhận thay đổi Hồ sơ GPMB theo hộ/thửa vì tài khoản không thuộc phạm vi quản lý hoặc phụ trách hồ sơ. Dữ liệu mới nhất đã được tải lại.";
-  }
-  if (changes.some((change) => change.scope === "publicInvestmentAppraisals" && change.reason === "Public investment appraisal update is outside account scope.")) {
-    return "Máy chủ không chấp nhận thay đổi Thẩm định dự án vì tài khoản không được phân công hoặc không có quyền trong phạm vi dự án. Dữ liệu mới nhất đã được tải lại.";
-  }
-  if (changes.some((change) => change.scope === "publicInvestmentProjects" && change.reason === "Public investment project update is outside account scope.")) {
-    return "Máy chủ không chấp nhận thay đổi Quản lý dự án đầu tư công vì tài khoản không được phân công hoặc không có quyền trong phạm vi dự án. Dữ liệu mới nhất đã được tải lại.";
   }
   const rejectedIds = changes
     .filter((change) => change.scope === "tasks")
@@ -5501,7 +5152,6 @@ function showSystemToast(title, message, { tone = "warning", duration = 7000 } =
       id: `system-feedback:${Date.now()}:${Math.random().toString(36).slice(2, 7)}`,
       title,
       message,
-      category: "system",
       priority: tone,
       recipientAccountId: currentAccount().id,
     }, { duration });
@@ -5614,9 +5264,6 @@ function mergeRemoteStateWithUnsyncedChanges(sentPayload, currentPayload, remote
 }
 
 async function flushSharedStateSync() {
-  let notificationOnlySync = false;
-  const syncActor = String(currentAccount()?.id || "");
-  const syncSession = sharedSync.sessionToken;
   if (!sharedSync.session) {
     return { ok: false, pending: sharedSync.dirty, reason: "offline" };
   }
@@ -5638,7 +5285,6 @@ async function flushSharedStateSync() {
       ? cloneStatePayload(sharedSync.serverBaseState)
       : cloneStatePayload(baseSnapshot);
     const patch = buildSharedStatePatch(baseSnapshot, snapshot, serverBaseSnapshot);
-    notificationOnlySync = notificationOnlyPatch(patch, syncActor);
     const requestedChangeVersion = sharedSync.localChangeVersion;
     if (!sharedPatchOperationCount(patch)) {
       persistState();
@@ -5660,16 +5306,11 @@ async function flushSharedStateSync() {
       return { ok: false, blocked: true, reason: "unsafe-local-delete" };
     }
     const useRecordMutations = usingSupabaseSync();
-    const activityActor = String(currentAccount()?.id || "");
-    const activitySession = sharedSync.sessionToken;
-    const taskActivities = useRecordMutations && sharedSync.taskActivityReceiptsSupported
-      ? taskActivityEntriesFromPatch(patch, activityActor) : null;
     const { response, payload } = await sharedJsonRequest(useRecordMutations ? "mutate" : "state", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: useRecordMutations
-        ? JSON.stringify({ baseRevision: sharedSync.revision, patch,
-          ...(taskActivities ? { responseMode: "task-activity-receipt-v1" } : {}) })
+        ? JSON.stringify({ baseRevision: sharedSync.revision, patch })
         : JSON.stringify({ revision: sharedSync.revision, state: snapshot }),
     });
     if (response.status === 409) {
@@ -5699,20 +5340,9 @@ async function flushSharedStateSync() {
     }
     if (!response.ok) throw new Error(payload?.error || "Khong the dong bo du lieu.");
     sharedSync.retryAttempt = 0;
-    if (!taskActivities) sharedSync.revision = Number(payload.revision) || sharedSync.revision;
+    sharedSync.revision = Number(payload.revision) || sharedSync.revision;
     sharedSync.initialized = sharedSync.revision > 0;
-    if (taskActivities) {
-      if (activityActor !== String(currentAccount()?.id || "") || activitySession !== sharedSync.sessionToken
-        || payload?.ok !== true || payload?.protocol !== "task-activity-receipt-v1"
-        || !Number.isSafeInteger(payload.revision) || payload.revision < sharedSync.revision
-        || payload.denied?.length || !sharedValuesEqual(payload.activities, taskActivities)) {
-        throw new Error("Task activity receipt does not match the submitted entries.");
-      }
-      for (const base of [sharedSync.baseState, sharedSync.serverBaseState]) {
-        const known = new Set((base.activityLog || []).map((entry) => String(entry.id)));
-        base.activityLog = [...(base.activityLog || []), ...taskActivities.filter((entry) => !known.has(String(entry.id)))];
-      }
-    } else if (payload?.state) {
+    if (payload?.state) {
       const denied = Array.isArray(payload?.denied) ? payload.denied : [];
       const currentForMerge = denied.length
         ? restoreDeniedSharedChanges(state, payload.state, denied)
@@ -5764,10 +5394,6 @@ async function flushSharedStateSync() {
   } finally {
     sharedSync.inFlight = false;
     if (sharedSync.pending && !sharedSync.retryTimer) queueSharedStateSync();
-    if (notificationOnlySync && !sharedSync.pending && !sharedSync.dirty) window.setTimeout(() => {
-      if (sharedSync.session && sharedSync.sessionToken === syncSession && String(currentAccount()?.id || "") === syncActor
-        && !sharedSync.inFlight && !sharedSync.pending && !sharedSync.dirty && activeViewId() === "tasks" && canAccessView("tasks")) renderTaskBoard();
-    }, 0);
   }
 }
 
@@ -6052,13 +5678,6 @@ function normalizeDepartmentTermText(value) {
     .replace(/[Cc]án bộ\s+[Hh]ạ\s*tầng/g, "Cán bộ QLHT");
 }
 
-function automaticClientDataMigrationsAllowed() {
-  // A network client must adopt the authoritative server snapshot without
-  // silently rewriting it during page startup. Shared migrations are applied
-  // centrally or by explicit administrator actions after authentication.
-  return isOfflineFileRuntime() || !sharedSyncSupported();
-}
-
 function migrateDepartmentTermLabels(options = {}) {
   const persist = options.persist !== false;
   let changed = false;
@@ -6286,17 +5905,15 @@ function clearMandatoryPasswordChangeFlags() {
   return changed;
 }
 
-if (automaticClientDataMigrationsAllowed()) {
-  migrateDepartmentTermLabels();
-  migrateLegacyProjectDepartments();
-  mergeImportedPeopleIntoState();
-  migrateCanBoGpmbKpiCatalog();
-  const nhanVienTongHopGpmbKpiCatalogUpdated = migrateNhanVienTongHopGpmbKpiCatalog();
-  const sectionHeadKpiCatalogUpdated = migrateSectionHeadKpiCatalog();
-  const passwordPolicyUpdated = clearMandatoryPasswordChangeFlags();
-  const sectionHeadManagementUpdated = normalizeSectionHeadManagementLinks();
-  if (syncPersonnelAccounts() || nhanVienTongHopGpmbKpiCatalogUpdated || sectionHeadKpiCatalogUpdated || passwordPolicyUpdated || sectionHeadManagementUpdated) saveState();
-}
+migrateDepartmentTermLabels();
+migrateLegacyProjectDepartments();
+mergeImportedPeopleIntoState();
+migrateCanBoGpmbKpiCatalog();
+const nhanVienTongHopGpmbKpiCatalogUpdated = migrateNhanVienTongHopGpmbKpiCatalog();
+const sectionHeadKpiCatalogUpdated = migrateSectionHeadKpiCatalog();
+const passwordPolicyUpdated = clearMandatoryPasswordChangeFlags();
+const sectionHeadManagementUpdated = normalizeSectionHeadManagementLinks();
+if (syncPersonnelAccounts() || nhanVienTongHopGpmbKpiCatalogUpdated || sectionHeadKpiCatalogUpdated || passwordPolicyUpdated || sectionHeadManagementUpdated) saveState();
 
 function departmentById(id) {
   return departments.find((item) => item.id === id);
@@ -6416,7 +6033,7 @@ function setLoginLandingView(account) {
 function currentPerson() {
   const account = currentAccount();
   if (!account) return null;
-  const direct = personById(account.personId || account.person_id) || personById(account.id);
+  const direct = personById(account.personId) || personById(account.id);
   if (direct) return direct;
 
   // Legacy accounts can temporarily reach the browser before their personnel
@@ -6731,44 +6348,7 @@ function canDeleteArchive() {
   return isAdmin();
 }
 
-function publicInvestmentRoute(viewId) {
-  if (viewId === PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW) {
-    return { viewId: PUBLIC_INVESTMENT_HUB_VIEW, workspace: "appraisal" };
-  }
-  return { viewId, workspace: viewId === PUBLIC_INVESTMENT_HUB_VIEW ? activePublicInvestmentWorkspace : "" };
-}
-
-function storedPublicInvestmentWorkspace() {
-  try {
-    const saved = localStorage.getItem(PUBLIC_INVESTMENT_WORKSPACE_KEY);
-    return PUBLIC_INVESTMENT_WORKSPACES.has(saved) ? saved : "projects";
-  } catch {
-    return "projects";
-  }
-}
-
-function setPublicInvestmentWorkspace(workspace, { persist = true, render = true } = {}) {
-  const next = PUBLIC_INVESTMENT_WORKSPACES.has(workspace) ? workspace : "projects";
-  activePublicInvestmentWorkspace = next;
-  document.querySelectorAll("[data-public-investment-workspace]").forEach((button) => {
-    const selected = button.dataset.publicInvestmentWorkspace === next;
-    button.classList.toggle("is-active", selected);
-    button.setAttribute("aria-selected", String(selected));
-    button.tabIndex = selected ? 0 : -1;
-  });
-  document.querySelectorAll("[data-public-investment-workspace-panel]").forEach((panel) => {
-    panel.classList.toggle("is-active", panel.dataset.publicInvestmentWorkspacePanel === next);
-  });
-  if (persist) {
-    try { localStorage.setItem(PUBLIC_INVESTMENT_WORKSPACE_KEY, next); } catch {}
-  }
-  if (!render || activeViewId() !== PUBLIC_INVESTMENT_HUB_VIEW) return;
-  if (next === "appraisal") renderPublicInvestmentAppraisals();
-  else window.PublicInvestmentProjects?.render?.();
-}
-
 function canAccessView(viewId) {
-  viewId = publicInvestmentRoute(viewId).viewId;
   if (!currentAccount()) return false;
   if (!moduleIsAvailableToAccount(viewId)) return false;
   if (viewId === "system-settings") return isAdmin();
@@ -6889,6 +6469,25 @@ function isAssignableByDepartmentLeader(person) {
   return roleId.startsWith("truong-bo-phan-") || (!roleId.startsWith("truong-phong-") && !roleId.startsWith("pho-phong-"));
 }
 
+function canAssignTaskToPerson(personId) {
+  const person = personById(personId);
+  if (!person || !isActivePerson(person) || !canAssignTasks()) return false;
+  if (canViewAllData()) return true;
+  return hasDepartmentManagementAccess() && person.departmentId === currentDepartmentId() && isAssignableByDepartmentLeader(person);
+}
+
+function assignablePeopleForTasks() {
+  if (canViewAllData()) return state.people.filter(isActivePerson);
+  if (hasDepartmentManagementAccess()) {
+    return state.people.filter((person) => person.departmentId === currentDepartmentId() && isActivePerson(person) && isAssignableByDepartmentLeader(person));
+  }
+  return [];
+}
+
+function canEditTaskAssignment(task) {
+  return !!task && isAssignedTask(task) && (isAdmin() || isTaskAssigner(task));
+}
+
 function isCompletedOrOverdueTask(task) {
   const status = getDueStatus(task);
   return status === TASK_STATUS_COMPLETED || status === "Quá hạn";
@@ -6903,11 +6502,15 @@ function canCreateRegularTaskForPerson(personId) {
   if (!person) return false;
   if (canViewAllData()) return true;
   if (hasDepartmentManagementAccess() && person.departmentId === currentDepartmentId()) return true;
-  return person.id === currentPerson()?.id;
+  return person.id === currentAccount()?.personId;
 }
 
 function canCreateRegularTasks() {
   return canViewAllData() || hasDepartmentManagementAccess() || isSectionHead() || !!currentPerson();
+}
+
+function canEditRegularTask(task) {
+  return !!task && !isAssignedTask(task) && canCreateRegularTaskForPerson(task.ownerId);
 }
 
 function canEditTaskDetails(task) {
@@ -6920,7 +6523,7 @@ function canDeleteTask(task) {
 
 function canCopyTask(task) {
   if (!task || isRecurrenceStoppedTask(task)) return false;
-  return canCreateRegularTaskForPerson(task.ownerId);
+  return isAssignedTask(task) ? canAssignTaskToPerson(task.ownerId) : canCreateRegularTaskForPerson(task.ownerId);
 }
 
 function canReportTask(task) {
@@ -6980,398 +6583,6 @@ async function ensureTaskDeadlineExtensionReviewSupported() {
   return false;
 }
 
-async function ensureTaskMutationContractSupported() {
-  if (isOfflineFileRuntime() || !sharedSync.session) return true;
-  const versionRefreshed = await refreshSharedDeploymentVersion();
-  if (versionRefreshed && sharedSyncSupportsTaskMutationContract()) return true;
-  const version = sharedSync.deploymentVersion || "chưa xác định";
-  showSystemToast(
-    "Chưa thể cập nhật công việc",
-    versionRefreshed
-      ? `Máy chủ online đang chạy phiên bản ${version}, chưa đồng bộ với quy tắc cập nhật công việc ${TASK_MUTATION_DEPLOYMENT_VERSION}. Không có thay đổi nào được lưu.`
-      : "Chưa thể xác nhận phiên bản máy chủ online. Không có thay đổi nào được lưu để tránh trạng thái hiển thị sai rồi bị khôi phục.",
-    { tone: "warning", duration: 9000 },
-  );
-  return false;
-}
-
-async function confirmRecordMutationOnline(collection, recordId) {
-  if (isOfflineFileRuntime()) return true;
-  if (!sharedSync.session) return !usingSupabaseSync();
-  const actorId = String(currentAccount()?.id || "");
-  if (!actorId) return false;
-  const token = sharedSync.sessionToken;
-  const sameSession = () => sharedSync.session && token === sharedSync.sessionToken && actorId === String(currentAccount()?.id || "");
-  let result = await flushSharedStateSync();
-  if (result?.reason === "in-flight") {
-    const deadline = Date.now() + 8000;
-    while (sharedSync.inFlight && Date.now() < deadline) {
-      await new Promise((resolve) => window.setTimeout(resolve, 80));
-    }
-    if (!sharedSync.inFlight && (sharedSync.pending || sharedSync.dirty)) result = await flushSharedStateSync();
-  }
-  if (!sameSession()) return false;
-  const recordDenied = Array.isArray(result?.denied)
-    && result.denied.some((change) => change?.scope === collection && String(change?.id || "") === String(recordId || ""));
-  if (recordDenied || result?.conflict) {
-    renderAll();
-    return false;
-  }
-  const accepted = (sharedSync.serverBaseState?.[collection] || []).some((item) => String(item.id) === String(recordId));
-  if (accepted && (result?.ok || result?.synced)) return true;
-  if (result?.ok) {
-    try {
-      const latest = await sharedJsonRequest("state");
-      if (sameSession() && latest.response.ok && (latest.payload?.state?.[collection] || []).some((item) => String(item.id) === String(recordId))) return true;
-    } catch { /* An uncertain outcome keeps the same draft ID. */ }
-  }
-  if (sameSession()) {
-    showSystemToast(
-      "Chưa xác nhận lưu trên máy chủ",
-      "Biểu mẫu vẫn giữ nguyên mã và nội dung. Hãy chờ đồng bộ hoặc thử lưu lại bản nháp này; không cần tạo bản ghi mới.",
-      { tone: "warning", duration: 8000 },
-    );
-  }
-  return false;
-}
-
-async function confirmTaskMutationOnline(taskId) {
-  return confirmRecordMutationOnline("tasks", taskId);
-}
-
-function taskCommandReportId(previous, next) {
-  const previousIds = new Set((previous?.progressReports || []).map((report) => String(report?.id || "")).filter(Boolean));
-  const added = (next?.progressReports || []).filter((report) => report?.id && !previousIds.has(String(report.id)));
-  return String(added.at(-1)?.id || "");
-}
-
-function taskStateFromCommandResponse(payload) {
-  if (Number(payload?.revision) < Number(sharedSync.revision)) return null;
-  if (payload?.state) return payload.state;
-  const change = payload?.changes;
-  if (change?.protocol !== "task-changes-v1" || change.baseRevision !== sharedSync.revision
-    || change.revision !== payload.revision || !sharedSync.serverBaseState) return null;
-  const remote = cloneStatePayload(sharedSync.serverBaseState);
-  for (const [name, operation] of Object.entries(change.collections || {})) {
-    if (!SHARED_SYNC_COLLECTIONS.includes(name) || !Array.isArray(operation?.upserts) || !Array.isArray(operation?.deletes)) return null;
-    const records = new Map((remote[name] || []).map((record) => [String(record.id), record]));
-    operation.deletes.forEach((id) => records.delete(String(id)));
-    for (const record of operation.upserts) {
-      if (!record || typeof record !== "object" || !record.id) return null;
-      records.set(String(record.id), record);
-    }
-    const order = operation.order || [...records.keys()];
-    if (!Array.isArray(order) || new Set(order).size !== records.size || order.length !== records.size
-      || order.some((id) => !records.has(String(id)))) return null;
-    remote[name] = order.map((id) => records.get(String(id)));
-  }
-  for (const [name, value] of Object.entries(change.fields || {})) {
-    if (![...SHARED_SYNC_SCALAR_FIELDS, "activePeriod", "calendarDirectory"].includes(name)) return null;
-    remote[name] = value;
-  }
-  return remote;
-}
-
-function acceptTaskCommandReceipt(payload, body, sentLocal, creating = false) {
-  const id = String(body.taskId || "");
-  if (payload?.protocol !== (creating ? "task-created-v1" : "task-receipt-v1") || payload.ok !== true || payload.requiresRefresh !== true
-    || payload.command !== body.command || !Number.isSafeInteger(payload.revision) || payload.revision < sharedSync.revision
-    || !Number.isSafeInteger(payload.taskVersion) || payload.taskVersion < 1
-    || String(payload.task?.id || "") !== id || !Array.isArray(payload.task.progressReports)
-    || (!creating && !payload.task.progressReports.some((report) => String(report.id) === body.commandId))
-    || !Array.isArray(payload.task.attachments || []) || !canViewTaskRecord(payload.task)
-    || !sharedSync.baseState || !sharedSync.serverBaseState) return false;
-  const local = state.tasks.find((task) => String(task.id) === id);
-  const sent = sentLocal.tasks.find((task) => String(task.id) === id);
-  if (!sharedValuesEqual(local, sent)) return false;
-  for (const target of [state, sharedSync.baseState, sharedSync.serverBaseState]) {
-    if (!Array.isArray(target.tasks)) return false;
-  }
-  // Like the existing point reader, this acknowledges only one record. Keeping
-  // the global revision unchanged ensures the next normal poll still catches
-  // every other account's changes; a Task receipt is not a whole-state snapshot.
-  for (const target of [state, sharedSync.baseState, sharedSync.serverBaseState]) {
-    const index = target.tasks.findIndex((task) => String(task.id) === id);
-    if (index < 0) target.tasks.push(cloneStatePayload(payload.task));
-    else target.tasks[index] = cloneStatePayload(payload.task);
-  }
-  invalidateDerivedState();
-  persistState();
-  persistSharedSyncCheckpoint();
-  return true;
-}
-
-async function acceptTaskCommandState(remote, sentLocal, changeVersion) {
-  if (sharedSync.localChangeVersion === changeVersion) {
-    await adoptSharedState(remote, { render: false });
-    if (sharedSync.localChangeVersion !== changeVersion) {
-      sharedSync.pending = true;
-      await markSharedStateDirty();
-    }
-    return;
-  }
-  // A form in another module may have been saved while this request was in
-  // flight. Rebase only those subsequent edits; never discard their draft.
-  const merged = mergeRemoteStateWithUnsyncedChanges(sentLocal, state, remote);
-  Object.assign(state, merged);
-  applyRuntimeKpiCatalogs(state);
-  sharedSync.baseState = cloneStatePayload(normalizeStatePayload(remote));
-  sharedSync.serverBaseState = sharedServerBasePayload(remote);
-  sharedSync.pending = true;
-  persistState();
-  await markSharedStateDirty();
-}
-
-let taskCommandTransportPromise = null;
-function taskServerReadsEnabled() {
-  return !isOfflineFileRuntime() && (typeof navigator === "undefined" || navigator.onLine !== false)
-    && usingSupabaseSync() && sharedSync.session && sharedSync.taskQuerySupported === true;
-}
-
-function runTaskFeature(id, method, args) {
-  const actorId = String(currentAccount()?.id || "");
-  if (!actorId || !canAccessView("tasks") || (id === "tasks-import" && !isAdmin())) return false;
-  const writing = ["saveTaskRecord", "reviewTaskCompletion", "reviewTaskDeadlineExtension", "deleteTaskRecord", "importTaskBulkRows"].includes(method);
-  const key = `${actorId}:${id}:${method}`;
-  const writeKey = `${key}:${String(args[0]?.id || args[0] || "batch")}`;
-  if (writing && taskFeatureWrites.has(writeKey)) return false;
-  if (method === "saveTaskRecord") args = [args[0], { files: Array.from(args[1]?.files || []) }, [...(args[2] || [])], ...args.slice(3)];
-  const generation = (taskFeatureGenerations.get(key) || 0) + 1;
-  taskFeatureGenerations.set(key, generation);
-  const opening = method.startsWith("open") || method === "copyTaskToForm" || method === "showTaskFormDialog";
-  const surfaceGeneration = opening ? ++taskSurfaceGeneration : taskSurfaceGeneration;
-  const initialView = activeViewId();
-  const openingSessionToken = sharedSync.sessionToken;
-  const openingFormGeneration = taskFormGeneration;
-  const isCurrent = () => String(currentAccount()?.id || "") === actorId && canAccessView("tasks")
-    && (writing || taskFeatureGenerations.get(key) === generation)
-    && (!opening || (activeViewId() === initialView && taskSurfaceGeneration === surfaceGeneration));
-  const invoke = (api) => {
-    if (String(currentAccount()?.id || "") !== actorId || !canAccessView("tasks") || (id === "tasks-import" && !isAdmin())) return false;
-    if (!writing && taskFeatureGenerations.get(key) !== generation) return false;
-    if (opening && (activeViewId() !== initialView || taskSurfaceGeneration !== surfaceGeneration)) return false;
-    if (typeof api?.[method] !== "function") throw new Error("Task feature action is unavailable.");
-    api.initialize?.();
-    const rowOpen = ["openTaskDetailDialog","openTaskDetailInlineEditor","openTaskEditForm","openTaskCompletionReviewDialog","openTaskDeadlineExtensionReviewDialog","copyTaskToForm","deleteTaskRecord"].includes(method);
-    const taskId = String(args[0]?.id || args[0] || "");
-    if (rowOpen && taskId && taskServerReadsEnabled()) {
-      return window.QldaFeatures.load("tasks-reader").then(async (reader) => {
-        if (!isCurrent()) return false;
-        const ready = await reader.readForOpen(taskId);
-        if (!ready || !isCurrent() || sharedSync.sessionToken !== openingSessionToken || taskFormGeneration !== openingFormGeneration) return false;
-        const nextArgs = method === "copyTaskToForm" ? [state.tasks.find((task) => String(task.id) === taskId),...args.slice(1)] : args;
-        return api[method](...nextArgs);
-      });
-    }
-    return api[method](...args);
-  };
-  const failed = () => {
-    if (String(currentAccount()?.id || "") !== actorId) return false;
-    if (!writing && taskFeatureGenerations.get(key) !== generation) return false;
-    if (method === "renderTaskBoard") {
-      const host = byId("taskBoard");
-      if (host) {
-        const message = document.createElement("p"); message.className = "muted";
-        message.textContent = "Chưa tải được mục Công việc. Dữ liệu và nội dung đang nhập không bị thay đổi.";
-        const retry = document.createElement("button"); retry.type = "button"; retry.className = "ghost"; retry.textContent = "Thử lại";
-        retry.addEventListener("click", () => runTaskFeature(id, method, args));
-        host.replaceChildren(message, retry);
-      }
-    } else showSystemToast("Chưa tải được chức năng Công việc", "Nội dung đang nhập vẫn được giữ. Hãy thử lại khi kết nối ổn định.", { tone: "warning", duration: 8000 });
-    return false;
-  };
-  if (writing) taskFeatureWrites.add(writeKey);
-  try {
-    const ready = window.QldaFeatures?.get(id);
-    if (ready && !writing) {
-      const result = invoke(ready);
-      return result && typeof result.then === "function" ? result.catch(failed) : result;
-    }
-    if (method === "renderTaskBoard" && !byId("taskBoard").hasChildNodes()) {
-      byId("taskBoard").innerHTML = '<p class="muted" role="status">Đang tải công việc...</p>';
-    }
-    const result = ready ? invoke(ready) : window.QldaFeatures?.load(id).then(invoke);
-    if (!result && !ready) throw new Error("Feature loader unavailable.");
-    return Promise.resolve(result).catch(failed).finally(() => { if (writing) taskFeatureWrites.delete(writeKey); });
-  } catch {
-    if (writing) taskFeatureWrites.delete(writeKey);
-    return failed();
-  }
-}
-
-function loadTaskCommandTransport() {
-  if (window.TaskCommandTransport) return Promise.resolve(window.TaskCommandTransport);
-  if (!taskCommandTransportPromise) {
-    taskCommandTransportPromise = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = new URL(`task-command-transport.js?v=${encodeURIComponent(APP_VERSION)}`, document.baseURI).href;
-      script.async = true;
-      script.onload = () => window.TaskCommandTransport ? resolve(window.TaskCommandTransport) : reject(new Error("Task command transport unavailable."));
-      script.onerror = () => { script.remove(); reject(new Error("Task command transport unavailable.")); };
-      document.head.append(script);
-    }).catch((error) => { taskCommandTransportPromise = null; throw error; });
-  }
-  return taskCommandTransportPromise;
-}
-
-function taskActivityEntriesFromPatch(patch, actorId) {
-  const activity = patch.collections.activityLog;
-  return !!actorId && patch.fields.length === 0 && Object.keys(patch.collections).length === 1
-    && Array.isArray(activity?.upserts) && activity.upserts.length > 0 && activity.upserts.length <= 100 && !activity.deletes?.length
-    && activity.upserts.every((entry) => entry.baseValue == null && entry.value?.actorId === actorId
-      && String(entry.value?.id) === String(entry.id) && entry.value?.targetId
-      && entry.value?.module === "Công việc" && entry.value?.targetType === "task")
-    ? activity.upserts.map((entry) => entry.value) : null;
-}
-
-function taskHasOnlyPendingActivity() {
-  if (sharedSync.taskQuerySupported !== true || !sharedSync.baseState || !sharedSync.serverBaseState) return false;
-  const patch = buildSharedStatePatch(sharedSync.baseState, state, sharedSync.serverBaseState);
-  return !!taskActivityEntriesFromPatch(patch, String(currentAccount()?.id || ""));
-}
-
-function notificationOnlyPatch(patch, actorId) {
-  const change = patch?.collections?.notifications;
-  return !!actorId && !patch.fields?.length && Object.keys(patch.collections || {}).length === 1
-    && Array.isArray(change?.upserts) && change.upserts.length > 0 && !change.deletes?.length
-    && change.upserts.every(({id,value,baseValue}) => String(value?.id || "") === String(id)
-      && String(value?.recipientAccountId || "") === actorId
-      && ((value.notificationType === "acknowledgement" && Object.keys(value).every((key) =>
-        ["id","notificationType","sourceNotificationId","recipientAccountId","readAt","dismissedAt","updatedAt"].includes(key))) || (value.notificationType === "event" && baseValue
-        && Object.keys({...baseValue,...value}).every((key) => ["readAt","dismissedAt","updatedAt"].includes(key) || sharedValuesEqual(baseValue[key],value[key])))));
-}
-
-function taskHasOnlyPendingNotifications() {
-  if (!sharedSync.baseState || !sharedSync.serverBaseState) return false;
-  return notificationOnlyPatch(buildSharedStatePatch(sharedSync.baseState,state,sharedSync.serverBaseState),String(currentAccount()?.id || ""));
-}
-
-async function submitTaskCommandOnline(previous, candidate, command) {
-  if (isOfflineFileRuntime() || !sharedSync.session || !usingSupabaseSync()) return { ok: true, task: candidate, remote: false };
-  const actorId = String(currentAccount()?.id || "");
-  const sessionToken = sharedSync.sessionToken;
-  const sameSession = () => sharedSync.session && sharedSync.sessionToken === sessionToken && String(currentAccount()?.id || "") === actorId;
-  if (!await ensureTaskMutationContractSupported()) return { ok: false, reason: "unsupported-server" };
-  if (!sameSession()) return { ok: false, reason: "session-changed" };
-  const creating = !previous;
-  const commandId = creating ? "" : taskCommandReportId(previous, candidate);
-  if (!creating && !commandId) {
-    showSystemToast(
-      "Chưa thể cập nhật công việc",
-      "Thao tác chưa có mã lịch sử kiểm toán nên không được gửi lên máy chủ.",
-      { tone: "warning", duration: 8000 },
-    );
-    return { ok: false, reason: "missing-command-id" };
-  }
-
-  const waitUntil = Date.now() + 20000;
-  while (sharedSync.inFlight && Date.now() < waitUntil) {
-    await new Promise((resolve) => window.setTimeout(resolve, 80));
-    if (!sameSession()) return { ok: false, reason: "session-changed" };
-  }
-  // A confirmed point write must not wait for an unrelated audit append. Keep
-  // that append dirty/pending; receipt acceptance updates only the target Task.
-  const deferredActivity = !sharedSync.inFlight && taskHasOnlyPendingActivity();
-  const pendingSync = !sharedSync.inFlight && !deferredActivity && (sharedSync.dirty || sharedSync.pending) ? await flushSharedStateSync() : null;
-  const onlyNotificationDenied = pendingSync?.synced === true && pendingSync.denied?.length > 0
-    && pendingSync.denied.every((change) => change.scope === "notifications");
-  if (sharedSync.inFlight || (pendingSync && !pendingSync.ok && !onlyNotificationDenied)) {
-    showSystemToast("Chưa thể gửi cập nhật", "Thay đổi trước đó chưa đồng bộ xong. Nội dung đang nhập vẫn được giữ; hãy thử lại sau khi kết nối ổn định.");
-    return { ok: false, reason: "pending-sync" };
-  }
-  if (!sameSession()) return { ok: false, reason: "session-changed" };
-  sharedSync.inFlight = true;
-  const sentLocal = cloneStatePayload(state);
-  const changeVersion = sharedSync.localChangeVersion;
-  const baseRevision = sharedSync.revision;
-  const serverCandidate = JSON.parse(JSON.stringify(candidate));
-  try {
-    await attachSharedFileKeys([candidate], [serverCandidate], "attachments");
-    if (!sameSession()) return { ok: false, reason: "session-changed" };
-    const request = (action, options) => sameSession()
-      ? sharedJsonRequest(action, options)
-      : Promise.reject(new Error("session-changed"));
-    const commandBody = {
-      taskId: String(candidate.id || ""),
-      command,
-      commandId,
-      baseRevision,
-      responseMode: sharedSync.taskQuerySupported === true ? "receipt-v1" : "changes-v1",
-      baseTask: previous,
-      task: serverCandidate,
-    };
-    const { response, payload } = creating
-      ? await (await loadTaskCommandTransport()).create(request, {
-        responseMode: sharedSync.taskQuerySupported === true ? "receipt-v1" : undefined, patch: { collections: { tasks: {
-          upserts: [{ id: String(candidate.id), baseValue: null, value: serverCandidate }],
-        } } },
-      })
-      : await (await loadTaskCommandTransport()).send(request, commandBody);
-    if (!sameSession()) return { ok: false, reason: "session-changed" };
-    if (response.status === 401) {
-      handleSharedSessionUnauthorized();
-      return { ok: false, reason: "session-verification" };
-    }
-    const createDenied = creating && payload?.denied?.some((item) => item.scope === "tasks" && String(item.id) === String(candidate.id));
-    if (creating && response.ok && !createDenied) {
-      payload.task = payload.task || payload?.state?.tasks?.find((task) => String(task.id) === String(candidate.id));
-    }
-    if (response.ok && !createDenied && acceptTaskCommandReceipt(payload, commandBody, sentLocal, creating)) {
-      return { ok: true, task: payload.task, remote: true, idempotent: payload.idempotent === true };
-    }
-    let remoteState = taskStateFromCommandResponse(payload);
-    if (response.ok && payload?.task && !remoteState) {
-      const latest = await sharedJsonRequest("state");
-      if (!sameSession()) return { ok: false, reason: "session-changed" };
-      if (latest.response.ok && latest.payload?.state) {
-        remoteState = latest.payload.state;
-        payload.revision = latest.payload.revision;
-      }
-    }
-    if (!response.ok || !remoteState || !payload?.task) {
-      const resourceLimited = response.status === 546;
-      const deniedMessage = payload?.denied?.length ? sharedDeniedChangeMessage(payload.denied, sentLocal) : "";
-      const reason = resourceLimited ? "worker-resource-limit" : String(deniedMessage || payload?.error || payload?.message || `server-${response.status}`);
-      const diagnostic = response.status === 422
-        ? `${payload?.message || deniedMessage || payload?.error || "Máy chủ chưa xác nhận nội dung cập nhật. Nội dung đang nhập vẫn được giữ."} (422${payload?.code ? ` · ${payload.code}` : ""}${payload?.deploymentVersion ? ` · ${payload.deploymentVersion}` : ""})`
-        : reason;
-      showSystemToast(
-        resourceLimited ? "Máy chủ vượt giới hạn xử lý" : response.status === 409 ? "Dữ liệu công việc đã thay đổi" : creating && response.status >= 500 ? "Chưa xác nhận tạo công việc" : creating ? "Công việc chưa được tạo" : "Máy chủ từ chối cập nhật công việc",
-        response.status === 409
-          ? "Hệ thống đã giữ phiên bản mới nhất trên máy chủ. Hãy kiểm tra lại công việc trước khi cập nhật tiếp."
-          : resourceLimited ? "Máy chủ online đã dừng xử lý do vượt giới hạn CPU hoặc bộ nhớ (546). Nội dung đang nhập vẫn được giữ; chưa hiển thị thành công khi chưa có xác nhận. Hệ thống không tự gửi lặp lệnh gây quá tải."
-            : creating && response.status >= 500 ? `${payload?.message || "Máy chủ chưa xác nhận kết quả tạo công việc. Nội dung đang nhập vẫn được giữ; không tự gửi lại lệnh."}${payload?.requestId ? ` Mã đối chiếu: ${payload.requestId}.` : ""}` : diagnostic,
-        { tone: "warning", duration: 9000 },
-      );
-      if (remoteState) {
-        sharedSync.revision = Number(payload.revision) || sharedSync.revision;
-        await acceptTaskCommandState(remoteState, sentLocal, changeVersion);
-      }
-      return { ok: false, reason };
-    }
-    sharedSync.revision = Number(payload.revision) || sharedSync.revision;
-    sharedSync.initialized = sharedSync.revision > 0;
-    await acceptTaskCommandState(remoteState, sentLocal, changeVersion);
-    const committedTask = state.tasks.find((task) => String(task.id) === String(candidate.id));
-    return { ok: true, task: committedTask || payload.task, remote: true, idempotent: payload.idempotent === true };
-  } catch (error) {
-    if (!sameSession()) return { ok: false, reason: "session-changed" };
-    showSystemToast(
-      "Chưa thể xác nhận cập nhật công việc",
-      error?.name === "AbortError"
-        ? "Máy chủ phản hồi quá thời gian chờ. Không hiển thị thành công khi chưa nhận được xác nhận."
-        : "Chưa xác nhận được kết quả trên máy chủ. Nội dung đang nhập vẫn được giữ; hãy kiểm tra lại công việc trước khi tạo một cập nhật khác.",
-      { tone: "warning", duration: 9000 },
-    );
-    return { ok: false, reason: error?.message || "network-error" };
-  } finally {
-    if (sameSession()) {
-      sharedSync.inFlight = false;
-      if (sharedSync.pending || sharedSync.dirty) queueSharedStateSync();
-    }
-  }
-}
-
 function canAssessTaskQualityForPerson(personId, status, task = null) {
   if (normalizeTaskStatus(status) !== TASK_STATUS_COMPLETED) return false;
   if (task && !taskCompletionIsApproved(task)) return false;
@@ -7429,12 +6640,33 @@ function preserveLegacyTaskProgressLifecycle(record, existing) {
   });
 }
 
+function isTaskAssigner(task) {
+  const account = currentAccount();
+  if (!task || !account) return false;
+  if (task.assignedById && task.assignedById === account.id) return true;
+  if (!task.assignedById && task.createdById && task.createdById === account.id) return true;
+  if (!task.assignedById && !task.createdById) {
+    const displayName = account.displayName || "";
+    return !!displayName && (task.assignedByName === displayName || task.createdBy === displayName);
+  }
+  return false;
+}
+
+function canViewAssignedTask(task) {
+  return !!task && isAssignedTask(task) && (canViewSystemContent() || isTaskAssigner(task) || canReportTask(task) || canCollaborateTask(task) || (hasDepartmentTaskAccess() && taskHasParticipantInDepartment(task, currentDepartmentId())));
+}
+
+function canEndTaskAssignment(task) {
+  return !!task && isAssignedTask(task) && (isAdmin() || isTaskAssigner(task)) && !isTaskFinishedStatus(getDueStatus(task));
+}
+
 function canOpenTask(task) {
   return canViewTaskRecord(task) || canEditTaskDetails(task) || canDeleteTask(task) || canUpdateTaskProgress(task) || canReviewTaskCompletion(task);
 }
 
 function canViewTaskRecord(task) {
   if (!task) return false;
+  if (isAssignedTask(task)) return canViewAssignedTask(task);
   if (canViewSystemContent()) return true;
   if (hasDepartmentTaskAccess() && taskHasParticipantInDepartment(task, currentDepartmentId())) return true;
   if (canCollaborateTask(task)) return true;
@@ -7589,10 +6821,7 @@ function logActivity(entry) {
     actorRole: actor.role,
     ...entry,
   };
-  const entries = [activity, ...(state.activityLog || [])];
-  const appendOnlyTaskAudit = !isOfflineFileRuntime() && sharedSync.session && sharedSync.taskActivityReceiptsSupported
-    && activity.module === "Công việc" && activity.targetType === "task";
-  state.activityLog = appendOnlyTaskAudit ? entries : entries.slice(0, 5000);
+  state.activityLog = [activity, ...(state.activityLog || [])].slice(0, 5000);
   return activity;
 }
 
@@ -7812,7 +7041,6 @@ function nextRecurringOccurrence(sourceTask, latestTask) {
 }
 
 function ensureRecurringTasksForPeriod(targetPeriod = recurrenceTargetPeriod()) {
-  if (typeof usingSupabaseSync === "function" && usingSupabaseSync() && !isOfflineFileRuntime()) return false;
   if (recurringTasksEnsuredPeriod === targetPeriod && recurringTasksEnsuredRevision === derivedStateRevision) {
     return false;
   }
@@ -7979,8 +7207,10 @@ function formatSalary(person) {
 }
 
 function normalizeTaskKind(task) {
-  void task;
-  return TASK_KIND_REGULAR;
+  const kind = typeof task === "string" ? task : task?.kind || task?.taskKind || "";
+  if (kind === TASK_KIND_REGULAR || kind === "regular") return TASK_KIND_REGULAR;
+  if (kind === TASK_KIND_ASSIGNED || kind === "assigned") return TASK_KIND_ASSIGNED;
+  return task?.assignedById || task?.assignedAt || task?.responseStatus || task?.responseAt ? TASK_KIND_ASSIGNED : TASK_KIND_REGULAR;
 }
 
 function normalizeTaskWorkType(task) {
@@ -8004,6 +7234,10 @@ function taskWorkMeta(task) {
   const workType = taskWorkTypeLabels[normalizeTaskWorkType(task)] || taskWorkTypeLabels[TASK_WORK_TYPE_ROUTINE];
   const recurrence = taskRecurrenceLabels[normalizeTaskRecurrence(task)] || taskRecurrenceLabels[TASK_RECURRENCE_NONE];
   return `${workType} · ${recurrence}`;
+}
+
+function isAssignedTask(task) {
+  return normalizeTaskKind(task) === TASK_KIND_ASSIGNED;
 }
 
 function uniquePersonIds(ids = []) {
@@ -8030,8 +7264,7 @@ function taskCollaboratorIds(task) {
 function taskParticipantPersonId(value) {
   const id = String(value || "").trim();
   if (!id || personById(id)) return id;
-  const linkedAccount = accountById(id);
-  const linkedPersonId = String(linkedAccount?.personId || linkedAccount?.person_id || "").trim();
+  const linkedPersonId = String(accountById(id)?.personId || "").trim();
   if (linkedPersonId && personById(linkedPersonId)) return linkedPersonId;
 
   // Older task records may contain a username or display name instead of a
@@ -8043,7 +7276,19 @@ function taskParticipantPersonId(value) {
   return matches.length === 1 ? matches[0].id : id;
 }
 
-
+function ensureTaskOwnerOption(task) {
+  const select = byId("taskOwner");
+  const ownerId = String(task?.ownerId || "").trim();
+  if (!select || !ownerId || Array.from(select.options).some((option) => option.value === ownerId)) return;
+  const person = personById(ownerId) || personById(taskParticipantPersonId(ownerId));
+  const label = person
+    ? `${person.name} - ${roleById(person.roleId)?.name || "Chưa rõ vị trí"}`
+    : String(task?.ownerName || "Người thực hiện hiện tại");
+  const option = document.createElement("option");
+  option.value = ownerId;
+  option.textContent = label;
+  select.append(option);
+}
 
 function taskParticipantIds(task) {
   return uniquePersonIds([taskParticipantPersonId(task?.ownerId), ...taskCollaboratorIds(task)]);
@@ -8068,31 +7313,138 @@ function taskCollaboratorNames(task) {
     .filter(Boolean);
 }
 
-function selectedTaskCollaboratorIds(...args) {
-  return runTaskFeature("tasks-form", "selectedTaskCollaboratorIds", args);
+function selectedTaskCollaboratorIds() {
+  return uniquePersonIds(
+    Array.from(byId("taskCollaborators")?.querySelectorAll('input[type="checkbox"]:checked') || []).map((input) => input.value),
+  ).filter((id) => id !== byId("taskOwner").value);
 }
 
+function updateTaskCollaboratorSummary() {
+  const summary = byId("taskCollaboratorSummary");
+  const container = byId("taskCollaborators");
+  if (!summary || !container) return;
+  const selectedIds = selectedTaskCollaboratorIds();
+  const optionCount = container.querySelectorAll('input[type="checkbox"]').length;
+  if (!optionCount) {
+    summary.textContent = "Không có người phối hợp phù hợp";
+    return;
+  }
+  summary.textContent = selectedIds.length ? `Đã chọn ${selectedIds.length} người phối hợp` : "Chọn người phối hợp";
+}
 
+function updateTaskOwnerSummary() {
+  const select = byId("taskOwner");
+  const summary = byId("taskOwnerSummary");
+  if (!select || !summary) return;
+  const option = Array.from(select.options).find((item) => item.value === select.value);
+  summary.textContent = option?.value ? option.textContent || "Chọn người thực hiện" : "Chọn người thực hiện";
+}
 
+function filterTaskOwnerOptions() {
+  const container = byId("taskOwnerOptions");
+  const searchInput = byId("taskOwnerSearch");
+  const emptyState = byId("taskOwnerSearchEmpty");
+  if (!container || !searchInput) return;
+  const query = normalizeSearchText(searchInput.value);
+  let visibleCount = 0;
+  container.querySelectorAll(".task-owner-option").forEach((option) => {
+    const visible = !query || normalizeSearchText(option.textContent).includes(query);
+    option.classList.toggle("is-hidden", !visible);
+    if (visible) visibleCount += 1;
+  });
+  emptyState?.classList.toggle("is-hidden", !query || visibleCount > 0);
+}
 
+function resetTaskOwnerSearch() {
+  const input = byId("taskOwnerSearch");
+  if (input) input.value = "";
+  filterTaskOwnerOptions();
+}
 
+function isTaskOwnerPickerOpen() {
+  const panel = byId("taskOwnerPanel");
+  return !!panel && !panel.classList.contains("is-hidden");
+}
 
+function setTaskOwnerPickerOpen(open) {
+  const picker = byId("taskOwnerPicker");
+  const panel = byId("taskOwnerPanel");
+  const toggle = byId("taskOwnerToggle");
+  if (!picker || !panel || !toggle) return;
+  const shouldOpen = Boolean(open) && !picker.classList.contains("is-disabled");
+  picker.classList.toggle("is-open", shouldOpen);
+  panel.classList.toggle("is-hidden", !shouldOpen);
+  toggle.setAttribute("aria-expanded", String(shouldOpen));
+  if (!shouldOpen) {
+    resetTaskOwnerSearch();
+    return;
+  }
+  setTaskCollaboratorPickerOpen(false);
+  requestAnimationFrame(() => byId("taskOwnerSearch")?.focus());
+}
 
+function updateTaskOwnerOptions() {
+  const select = byId("taskOwner");
+  const container = byId("taskOwnerOptions");
+  if (!select || !container) return;
+  const selectedId = String(select.value || "");
+  const options = Array.from(select.options)
+    .filter((option) => option.value)
+    .map((option) => ({ value: option.value, label: option.textContent || "Nhân sự" }));
+  container.classList.toggle("is-empty", !options.length);
+  container.innerHTML = options.length
+    ? options.map((option) => `
+        <label class="checkbox-option task-owner-option">
+          <input type="radio" name="taskOwnerChoice" value="${escapeHtml(option.value)}" ${option.value === selectedId ? "checked" : ""}>
+          <span>${escapeHtml(option.label)}</span>
+        </label>
+      `).join("")
+    : "<span>Không có nhân sự phù hợp.</span>";
+  updateTaskOwnerSummary();
+  filterTaskOwnerOptions();
+}
 
+function filterTaskCollaboratorOptions() {
+  const container = byId("taskCollaborators");
+  const searchInput = byId("taskCollaboratorSearch");
+  const emptyState = byId("taskCollaboratorSearchEmpty");
+  if (!container || !searchInput) return;
+  const query = normalizeSearchText(searchInput.value);
+  let visibleCount = 0;
+  container.querySelectorAll(".checkbox-option").forEach((option) => {
+    const visible = !query || normalizeSearchText(option.textContent).includes(query);
+    option.classList.toggle("is-hidden", !visible);
+    if (visible) visibleCount += 1;
+  });
+  emptyState?.classList.toggle("is-hidden", !query || visibleCount > 0);
+}
 
+function resetTaskCollaboratorSearch() {
+  const input = byId("taskCollaboratorSearch");
+  if (input) input.value = "";
+  filterTaskCollaboratorOptions();
+}
 
+function isTaskCollaboratorPickerOpen() {
+  const panel = byId("taskCollaboratorPanel");
+  return !!panel && !panel.classList.contains("is-hidden");
+}
 
-
-
-
-
-
-
-
-
-
-
-
+function setTaskCollaboratorPickerOpen(open) {
+  const picker = byId("taskCollaboratorPicker");
+  const panel = byId("taskCollaboratorPanel");
+  const toggle = byId("taskCollaboratorToggle");
+  if (!picker || !panel || !toggle) return;
+  const shouldOpen = Boolean(open) && !picker.classList.contains("is-disabled");
+  picker.classList.toggle("is-open", shouldOpen);
+  panel.classList.toggle("is-hidden", !shouldOpen);
+  toggle.setAttribute("aria-expanded", String(shouldOpen));
+  if (!shouldOpen) {
+    resetTaskCollaboratorSearch();
+    return;
+  }
+  requestAnimationFrame(() => byId("taskCollaboratorSearch")?.focus());
+}
 
 function samePersonIdList(first = [], second = []) {
   const a = uniquePersonIds(first);
@@ -8149,13 +7501,13 @@ function editableTaskStatus(task) {
     : rawStatus;
 }
 
-function getDueStatus(task, now = new Date()) {
+function getDueStatus(task) {
   const status = editableTaskStatus(task);
   if (status === TASK_STATUS_CLOSED || status === TASK_STATUS_RECURRENCE_STOPPED) return status;
   if (status === TASK_STATUS_COMPLETED) return status;
   if (!task.due) return status;
   const due = taskDeadlineDate(task);
-  return due && due < now ? "Quá hạn" : status;
+  return due && due < new Date() ? "Quá hạn" : status;
 }
 
 function taskPeriod(task) {
@@ -8281,6 +7633,8 @@ function taskViolationReasons(task) {
   const overdue = getDueStatus(task) === "Quá hạn" || taskIsLateCompletion(task);
   if (!overdue) return [];
   const reasons = [];
+  if (isAssignedTask(task) && !taskHasTimelyResponse(task)) reasons.push("Chưa phản hồi nhận việc trước thời hạn hoàn thành");
+  if (isAssignedTask(task) && !taskHasTimelyProgressReport(task)) reasons.push("Chưa báo cáo tiến độ trước thời hạn hoàn thành");
   reasons.push("Chậm thời hạn hoàn thành");
   return reasons;
 }
@@ -8815,7 +8169,28 @@ function taskCategoryOptionsForPerson(personId) {
   return [...new Set(roleCriteria)];
 }
 
-
+function updateTaskCategoryOptions(selectedValue, ownerSelectId = "taskOwner", categorySelectId = "taskCategory") {
+  const select = byId(categorySelectId);
+  const ownerId = byId(ownerSelectId).value;
+  const options = taskCategoryOptionsForPerson(ownerId);
+  const selectedCandidates = [selectedValue, select.value].filter((value) => value && !String(value).startsWith("Chọn người được giao"));
+  const requested = selectedCandidates[0] || "";
+  const optionRows = options.map((category) => ({ value: category, label: category }));
+  const recordIdField = categorySelectId === "taskCategory" ? "taskId" : "assignmentTaskId";
+  const preserveLegacyCategory = Boolean(byId(recordIdField)?.value);
+  if (preserveLegacyCategory && requested && !options.some((category) => normalizeSearchText(category) === normalizeSearchText(requested))) {
+    optionRows.unshift({ value: requested, label: `${requested} (danh mục cũ, chưa có mục thay thế)` });
+  }
+  if (!optionRows.length) {
+    optionRows.push({
+      value: "",
+      label: ownerId ? "Chức vụ chưa có danh mục nhiệm vụ được cấu hình" : "Chọn người được giao để lấy danh mục nhiệm vụ",
+    });
+  }
+  const selected = requested && optionRows.some((option) => option.value === requested) ? requested : options[0] || "";
+  fillSelect(select, optionRows, selected);
+  if (!options.length && select.options[0]) select.options[0].disabled = true;
+}
 
 function migrateTaskCategoriesForCatalogChange(previousRoles = [], nextRoles = []) {
   if (!isAdmin()) return 0;
@@ -8840,13 +8215,60 @@ function migrateTaskCategoriesForCatalogChange(previousRoles = [], nextRoles = [
   return changed;
 }
 
-
+function updateTaskCollaboratorOptions(selectedValues = []) {
+  const container = byId("taskCollaborators");
+  updateTaskOwnerOptions();
+  const ownerId = byId("taskOwner").value;
+  const selectedIds = uniquePersonIds(selectedValues.length ? selectedValues : selectedTaskCollaboratorIds()).filter((id) => id !== ownerId);
+  const taskPeople = visiblePeopleForTasks();
+  const peopleWithSelected = [...taskPeople];
+  selectedIds.forEach((personId) => {
+    const person = personById(personId);
+    if (person && !peopleWithSelected.some((item) => item.id === person.id)) {
+      peopleWithSelected.unshift(person);
+    }
+  });
+  const options = peopleWithSelected
+    .filter((person) => person.id !== ownerId)
+    .map((person) => ({
+      value: person.id,
+      label: `${person.name} - ${roleById(person.roleId)?.name || "Chưa rõ vị trí"}`,
+    }));
+  container.classList.toggle("is-empty", !options.length);
+  container.innerHTML = options.length
+    ? options
+        .map(
+          (option) => `
+            <label class="checkbox-option">
+              <input type="checkbox" value="${escapeHtml(option.value)}" ${selectedIds.includes(String(option.value)) ? "checked" : ""}>
+              <span>${escapeHtml(option.label)}</span>
+            </label>
+          `,
+        )
+        .join("")
+    : '<span>Không có nhân sự phối hợp phù hợp.</span>';
+  updateTaskCollaboratorSummary();
+  filterTaskCollaboratorOptions();
+}
 
 function renderPersonOptions() {
+  const currentTaskOwner = byId("taskOwner").value;
+  const currentTaskCollaborators = selectedTaskCollaboratorIds();
+  const editingTask = state.tasks.find((task) => task.id === byId("taskId").value);
+  const taskPeople = visiblePeopleForTasks();
+  const taskPeopleWithSelected =
+    currentTaskOwner && !taskPeople.some((person) => person.id === currentTaskOwner)
+      ? [personById(currentTaskOwner), ...taskPeople].filter(Boolean)
+      : taskPeople;
+  const taskSelectOptions = taskPeopleWithSelected.map((person) => ({
+    value: person.id,
+    label: `${person.name} - ${roleById(person.roleId)?.name || "Chưa rõ vị trí"}`,
+  }));
   const evaluationOptions = visiblePeopleForEvaluation().map((person) => ({
     value: person.id,
     label: `${person.name} - ${roleById(person.roleId)?.name || "Chưa rõ vị trí"}`,
   }));
+  const personPlaceholder = [{ value: "", label: taskSelectOptions.length ? "Chọn nhân sự" : "Chưa có nhân sự" }];
   const evaluationPlaceholder = [{ value: "", label: evaluationOptions.length ? "Chọn nhân sự" : "Không có nhân sự thuộc diện đánh giá KPI" }];
   const currentEvalPerson = byId("evalPerson").value;
   const selectedEvalPerson = evaluationOptions.some((option) => option.value === currentEvalPerson)
@@ -8856,9 +8278,69 @@ function renderPersonOptions() {
       : !canViewAllData() && evaluationOptions.length === 1
       ? evaluationOptions[0].value
       : "";
+  const currentTaskPerson = currentPerson();
+  const selectedTaskOwner =
+    isEmployee() && currentTaskPerson && taskSelectOptions.some((option) => option.value === currentTaskPerson.id)
+      ? currentTaskPerson.id
+      : taskSelectOptions.some((option) => option.value === currentTaskOwner)
+        ? currentTaskOwner
+        : taskSelectOptions.length === 1
+          ? taskSelectOptions[0].value
+          : "";
+  fillSelect(
+    byId("taskOwner"),
+    personPlaceholder.concat(taskSelectOptions),
+    selectedTaskOwner,
+  );
+  if (editingTask) {
+    // Online data for a collaborator can omit the owner's personnel record.
+    // Keep the original owner in the disabled edit form so progress updates remain valid.
+    ensureTaskOwnerOption(editingTask);
+    byId("taskOwner").value = String(editingTask.ownerId || "");
+  }
+  updateTaskCollaboratorOptions(currentTaskCollaborators);
+  updateTaskCategoryOptions(byId("taskCategory").value);
   fillSelect(byId("evalPerson"), evaluationPlaceholder.concat(evaluationOptions), selectedEvalPerson);
   byId("evalPerson").disabled = isEmployee();
-  window.QldaFeatures?.get("tasks-form")?.renderTaskPersonOptions();
+  return;
+
+  const currentAssignmentOwner = byId("assignmentTaskOwner").value;
+  const currentAssignmentCollaborator = byId("assignmentTaskCollaborator").value;
+  const assignmentPeople = canAssignTasks() ? assignablePeopleForTasks() : [];
+  const assignmentCollaboratorPeople = hasDepartmentTaskAccess() ? visiblePeopleForTasks() : assignmentPeople;
+  const assignmentPeopleWithSelected = [...assignmentPeople];
+  const assignmentCollaboratorPeopleWithSelected = [...assignmentCollaboratorPeople];
+  [currentAssignmentOwner].forEach((personId) => {
+    const person = personById(personId);
+    if (person && !assignmentPeopleWithSelected.some((item) => item.id === person.id)) {
+      assignmentPeopleWithSelected.unshift(person);
+    }
+  });
+  [currentAssignmentCollaborator].forEach((personId) => {
+    const person = personById(personId);
+    if (person && !assignmentCollaboratorPeopleWithSelected.some((item) => item.id === person.id)) {
+      assignmentCollaboratorPeopleWithSelected.unshift(person);
+    }
+  });
+  const assignmentOptions = assignmentPeopleWithSelected.map((person) => ({
+    value: person.id,
+    label: `${person.name} - ${roleById(person.roleId)?.name || "Chưa rõ vị trí"}`,
+  }));
+  const assignmentCollaboratorOptions = assignmentCollaboratorPeopleWithSelected.map((person) => ({
+    value: person.id,
+    label: `${person.name} - ${roleById(person.roleId)?.name || "Chưa rõ vị trí"}`,
+  }));
+  const selectedAssignmentOwner = assignmentOptions.some((option) => option.value === currentAssignmentOwner)
+    ? currentAssignmentOwner
+    : assignmentOptions.length === 1
+      ? assignmentOptions[0].value
+      : "";
+  const selectedAssignmentCollaborator = assignmentCollaboratorOptions.some((option) => option.value === currentAssignmentCollaborator) ? currentAssignmentCollaborator : "";
+  fillSelect(byId("assignmentTaskOwner"), personPlaceholder.concat(assignmentOptions), selectedAssignmentOwner);
+  fillSelect(byId("assignmentTaskCollaborator"), [{ value: "", label: "Không chọn người phối hợp" }].concat(assignmentCollaboratorOptions), selectedAssignmentCollaborator);
+  updateTaskCategoryOptions(byId("assignmentTaskCategory").value, "assignmentTaskOwner", "assignmentTaskCategory");
+  fillSelect(byId("evalPerson"), evaluationPlaceholder.concat(evaluationOptions), selectedEvalPerson);
+  byId("evalPerson").disabled = isEmployee();
 }
 
 function renderAccountOptions() {
@@ -8990,6 +8472,93 @@ function updatePeopleFilterNote(resultCount) {
   note.classList.remove("is-hidden");
 }
 
+function assignedTasksForInbox() {
+  return state.tasks
+    .map((task) => ({ ...task, status: normalizeTaskStatus(task.status), computedStatus: getDueStatus(task) }))
+    .filter((task) => canViewTaskRecord(task) && isAssignedTask(task))
+    .sort((a, b) => {
+      const aDone = isTaskFinishedStatus(a.computedStatus) ? 1 : 0;
+      const bDone = isTaskFinishedStatus(b.computedStatus) ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      const aDue = taskDeadlineDate(a)?.toISOString() || "9999-12-31";
+      const bDue = taskDeadlineDate(b)?.toISOString() || "9999-12-31";
+      return aDue.localeCompare(bDue) || (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || "");
+    });
+}
+
+function renderTaskInbox() {
+  const assignedTasks = assignedTasksForInbox();
+  const pendingCount = assignedTasks.filter((task) => !isTaskFinishedStatus(task.computedStatus)).length;
+  byId("taskInboxBadge").textContent = String(pendingCount);
+  byId("taskInboxBadge").classList.toggle("is-hidden", pendingCount === 0);
+  byId("taskInboxSummary").textContent = assignedTasks.length
+    ? `${pendingCount} việc đang cần xử lý, ${assignedTasks.length} việc được giao trong phạm vi tài khoản.`
+    : "Chưa có công việc được giao.";
+  if (!byId("taskInboxDialog").classList.contains("is-hidden")) {
+    renderTaskInboxDialog();
+  }
+}
+
+function renderTaskInboxDialog() {
+  const assignedTasks = assignedTasksForInbox();
+  const pendingCount = assignedTasks.filter((task) => !isTaskFinishedStatus(task.computedStatus)).length;
+  byId("taskInboxDialogSummary").textContent = assignedTasks.length
+    ? `${pendingCount} việc đang cần xử lý, ${assignedTasks.length} việc được giao.`
+    : "Chưa có công việc được giao.";
+  byId("taskInboxList").innerHTML = assignedTasks.length
+    ? assignedTasks
+        .map((task) => {
+          const collaboratorNames = taskCollaboratorNames(task);
+          const latestReport = latestTaskProgressReport(task);
+          const violations = taskViolationReasons(task);
+          return `
+            <article class="task-inbox-item">
+              <div class="section-head">
+                <div>
+                  <span class="badge ${task.computedStatus === "Quá hạn" ? "bad" : isTaskFinishedStatus(task.computedStatus) ? "good" : "warn"}">${escapeHtml(task.computedStatus)}</span>
+                  <h3>${escapeHtml(task.title)}</h3>
+                </div>
+                <button class="ghost" data-open-inbox-task="${escapeHtml(task.id)}" type="button">Mở công việc</button>
+              </div>
+              <div class="task-inbox-meta">
+                <span><strong>Loại công việc:</strong> ${escapeHtml(taskKindLabels[normalizeTaskKind(task)] || "Công việc")}</span>
+                <span><strong>Tên dự án:</strong> ${escapeHtml(projectNameForTask(task) || "Chưa cập nhật")}</span>
+                <span><strong>Danh mục KPI:</strong> ${escapeHtml(task.category || "Chưa phân loại")}</span>
+                <span><strong>Ngày bắt đầu:</strong> ${escapeHtml(formatTaskStartDate(task) || "Chưa có")}</span>
+                <span><strong>Thời hạn hoàn thành:</strong> ${escapeHtml(formatTaskDeadline(task) || "Chưa có")}</span>
+                <span><strong>Tiến độ:</strong> ${formatScore(task.progress)}%</span>
+                <span><strong>Đánh giá chất lượng:</strong> ${escapeHtml(taskQualityLabel(task))}</span>
+                <span><strong>Điểm thực hiện KPI:</strong> ${formatScore(taskKpiActualScore(task))}</span>
+                <span><strong>Người giao:</strong> ${escapeHtml(task.assignedByName || task.createdBy || "Chưa ghi nhận")}</span>
+                <span><strong>Người được giao:</strong> ${escapeHtml(taskOwnerName(task))}</span>
+                <span><strong>Người phối hợp:</strong> ${escapeHtml(collaboratorNames.length ? collaboratorNames.join(", ") : "Không chọn")}</span>
+                <span><strong>Phản hồi:</strong> ${escapeHtml(task.responseStatus || "Chưa phản hồi")}</span>
+                <span><strong>Báo cáo gần nhất:</strong> ${escapeHtml(latestReport ? `${formatScore(latestReport.progress)}% - ${formatDateTime(latestReport.createdAt)}` : "Chưa có")}</span>
+              </div>
+              ${task.note ? `<p class="task-inbox-note"><strong>Nội dung:</strong> ${escapeHtml(task.note)}</p>` : ""}
+              ${task.responseNote ? `<p class="task-inbox-note"><strong>Phản hồi/Báo cáo:</strong> ${escapeHtml(task.responseNote)}</p>` : ""}
+              ${latestReport?.note && latestReport.note !== task.responseNote ? `<p class="task-inbox-note"><strong>Cập nhật tiến độ gần nhất:</strong> ${escapeHtml(latestReport.note)}</p>` : ""}
+              ${taskProgressReportListHtml(task)}
+              ${violations.length ? `<div class="task-violation">${escapeHtml(violations.join("; "))}</div>` : ""}
+            </article>
+          `;
+        })
+        .join("")
+    : '<div class="empty-state">Chưa có công việc được giao.</div>';
+}
+
+function openTaskInboxDialog() {
+  resetAssignmentTaskForm();
+  renderTaskInboxDialog();
+  byId("taskInboxDialog").classList.remove("is-hidden");
+  byId("taskInboxDialog").setAttribute("aria-hidden", "false");
+}
+
+function closeTaskInboxDialog() {
+  byId("taskInboxDialog").classList.add("is-hidden");
+  byId("taskInboxDialog").setAttribute("aria-hidden", "true");
+}
+
 function taskBoardSearchText(task) {
   const owner = taskOwnerName(task, "");
   const collaborators = taskCollaboratorNames(task).join(" ");
@@ -8997,7 +8566,8 @@ function taskBoardSearchText(task) {
   const attachments = (task.attachments || []).map((file) => file.name).join(" ");
   const reports = (task.progressReports || []).map((report) => report.note).join(" ");
   const taskKind = taskKindLabels[normalizeTaskKind(task)] || "";
-  return `${task.title} ${projectNameForTask(task)} ${taskKind} ${owner} ${collaborators} ${assigner} ${task.category} ${taskWorkMeta(task)} ${task.note || ""} ${reports} ${attachments}`.toLowerCase();
+  const regularMeta = isAssignedTask(task) ? "" : taskWorkMeta(task);
+  return `${task.title} ${projectNameForTask(task)} ${taskKind} ${owner} ${collaborators} ${assigner} ${task.category} ${regularMeta} ${task.note || ""} ${task.responseNote || ""} ${reports} ${attachments}`.toLowerCase();
 }
 
 function indexedTaskBoardSearchText(task) {
@@ -9075,35 +8645,98 @@ function taskProjectOptions() {
     .map((project) => ({ value: project.id, label: project.name }));
 }
 
-function renderTaskProjectOptions(...args) {
-  return window.QldaFeatures?.get("tasks-form")?.renderTaskProjectOptions(...args);
+function renderTaskProjectOptions() {
+  const options = [{ value: "", label: "Chưa chọn danh mục dự án" }, ...taskProjectOptions()];
+  ["taskProjectId"].forEach((selectId) => {
+    const select = byId(selectId);
+    if (!select) return;
+    const selected = select.value;
+    fillSelect(select, options, selected);
+  });
 }
 
-
-
-function selectedTaskDependencyIds(...args) {
-  return runTaskFeature("tasks-form", "selectedTaskDependencyIds", args);
+function renderTaskDependencyOptions(selectedIds = [], currentTaskId = byId("taskId")?.value || "") {
+  const list = byId("taskDependencies");
+  if (!list) return;
+  const selected = new Set((Array.isArray(selectedIds) ? selectedIds : []).map((id) => String(id || "")));
+  const currentId = String(currentTaskId || "");
+  const disabled = list.classList.contains("is-disabled");
+  const options = state.tasks
+    .filter((task) => String(task.id || "") !== currentId && canViewTaskRecord(task))
+    .slice()
+    .sort((left, right) => String(left.due || "9999-12-31").localeCompare(String(right.due || "9999-12-31")) || String(left.title || "").localeCompare(String(right.title || ""), "vi"));
+  list.innerHTML = options.length
+    ? options.map((task) => {
+      const taskId = String(task.id || "");
+      const checked = selected.has(taskId) ? " checked" : "";
+      const inputDisabled = disabled ? " disabled" : "";
+      const label = `${task.title || "Công việc chưa đặt tên"} · ${formatTaskDeadline(task) || "chưa có hạn"}`;
+      return `<label class="task-dependency-option"><input type="checkbox" value="${escapeHtml(taskId)}"${checked}${inputDisabled}><span>${escapeHtml(label)}</span></label>`;
+    }).join("")
+    : '<p class="task-dependency-empty">Chưa có công việc phù hợp để liên kết.</p>';
 }
 
-function resetTaskProjectCatalogForm(...args) {
-  const catalog = window.QldaFeatures?.get("tasks-catalog");
-  if (catalog) return catalog.resetTaskProjectCatalogForm(...args);
-  byId("taskProjectCatalogForm")?.reset();
+function selectedTaskDependencyIds() {
+  const list = byId("taskDependencies");
+  return list ? [...list.querySelectorAll('input[type="checkbox"]:checked')].map((input) => input.value).filter(Boolean) : [];
+}
+
+function resetTaskProjectCatalogForm() {
+  const form = byId("taskProjectCatalogForm");
+  if (!form) return;
+  form.reset();
   byId("taskProjectCatalogId").value = "";
 }
 
-function renderTaskProjectCatalog(...args) {
-  return runTaskFeature("tasks-catalog", "renderTaskProjectCatalog", args);
+function renderTaskProjectCatalog() {
+  renderTaskProjectOptions();
+  const panel = byId("taskProjectCatalogPanel");
+  if (!panel) return;
+  const canManage = canManageProjectCatalog();
+  const canView = canViewProjectCatalog();
+  panel.classList.toggle("is-hidden", !canView);
+  byId("openTaskProjectCatalog").textContent = canManage ? "Quản lý dự án" : "Danh mục dự án";
+  byId("taskProjectCatalogForm").classList.toggle("is-hidden", !canManage);
+  if (!canView) return;
+  const projects = taskProjectOptions();
+  const search = normalizeSearchText(byId("taskProjectCatalogSearch")?.value || "");
+  const visibleProjects = search
+    ? projects.filter((project) => normalizeSearchText(project.label).includes(search))
+    : projects;
+  byId("taskProjectCatalogDialogTitle").textContent = canManage ? "Quản lý tên dự án" : "Danh mục dự án";
+  byId("taskProjectCatalogNote").textContent = projects.length
+    ? `${projects.length} dự án đang được dùng làm tên chuẩn cho công việc.`
+    : "Chưa có dự án. Thêm dự án để liên kết khi tạo công việc.";
+  byId("taskProjectCatalogList").innerHTML = visibleProjects.length
+    ? visibleProjects
+        .map(
+          (project) => `
+            <div class="project-catalog-item">
+              <button class="project-catalog-project-link" type="button" data-open-project-tasks="${escapeHtml(project.value)}" title="Xem công việc thuộc dự án ${escapeHtml(project.label)}">${escapeHtml(project.label)}</button>
+              ${canManage ? `<div class="project-catalog-actions">
+                <button class="ghost" type="button" data-edit-task-project="${escapeHtml(project.value)}">Sửa</button>
+                <button class="ghost project-catalog-delete" type="button" data-delete-task-project="${escapeHtml(project.value)}" title="Xóa dự án" aria-label="Xóa dự án ${escapeHtml(project.label)}">X</button>
+              </div>` : ""}
+            </div>
+          `,
+        )
+        .join("")
+    : search
+      ? '<p class="muted">Không tìm thấy dự án phù hợp.</p>'
+      : '<p class="muted">Chưa có tên dự án trong danh mục.</p>';
 }
 
-function openTaskProjectCatalogDialog(...args) {
-  if (!canAccessView("tasks")) return false;
-  if (activeViewId() !== "tasks") switchView("tasks");
-  return runTaskFeature("tasks-catalog", "openTaskProjectCatalogDialog", args);
+function openTaskProjectCatalogDialog() {
+  if (!canViewProjectCatalog()) return;
+  byId("taskProjectCatalogSearch").value = "";
+  renderTaskProjectCatalog();
+  const dialog = byId("taskProjectCatalogDialog");
+  dialog.classList.remove("is-hidden");
+  dialog.setAttribute("aria-hidden", "false");
+  (canManageProjectCatalog() ? byId("taskProjectCatalogName") : byId("taskProjectCatalogSearch")).focus();
 }
 
 function closeTaskProjectCatalogDialog() {
-  taskSurfaceGeneration++;
   const dialog = byId("taskProjectCatalogDialog");
   if (!dialog) return;
   dialog.classList.add("is-hidden");
@@ -9126,19 +8759,106 @@ function openProjectTaskList(projectId) {
   byId("taskBoard").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+function editTaskProjectCatalog(projectId) {
+  if (!canManageProjectCatalog()) return;
+  const project = projectById(projectId);
+  if (!project) return;
+  byId("taskProjectCatalogId").value = project.id;
+  byId("taskProjectCatalogName").value = project.name;
+  byId("taskProjectCatalogName").focus();
+  byId("taskProjectCatalogName").scrollIntoView({ behavior: "smooth", block: "center" });
+}
 
+function deleteTaskProjectCatalog(projectId) {
+  if (!canManageProjectCatalog()) {
+    alert("Tài khoản hiện tại không có quyền xóa dự án trong danh mục.");
+    return;
+  }
+  const project = projectById(projectId);
+  if (!project) return;
+  const linkedTaskCount = state.tasks.filter((task) => projectIdForTask(task) === project.id).length;
+  const linkedTaskNote = linkedTaskCount
+    ? ` ${linkedTaskCount} công việc đã liên kết vẫn được giữ nguyên để tra cứu lịch sử.`
+    : "";
+  if (!confirm(`Xóa dự án "${project.name}" khỏi danh mục?${linkedTaskNote}`)) return;
+  registerDeletedId(project.id);
+  state.projectCatalog = state.projectCatalog.filter((item) => item.id !== project.id);
+  logActivity({
+    action: "Xóa dự án khỏi danh mục",
+    module: "Công việc",
+    targetType: "project-catalog",
+    targetId: project.id,
+    title: project.name,
+    details: linkedTaskCount
+      ? `Xóa khỏi danh mục; giữ lại ${linkedTaskCount} công việc đã liên kết để tra cứu.`
+      : "Xóa khỏi danh mục dự án.",
+  });
+  saveState();
+  resetTaskProjectCatalogForm();
+  renderAll();
+}
 
+function saveTaskProjectCatalog(event) {
+  event.preventDefault();
+  if (!canManageProjectCatalog()) {
+    alert("Tài khoản hiện tại không có quyền cập nhật danh mục dự án.");
+    return;
+  }
+  const projectId = String(byId("taskProjectCatalogId").value || "").trim();
+  const name = normalizedProjectCatalogName(byId("taskProjectCatalogName").value);
+  if (!name) return;
+  const duplicate = (state.projectCatalog || []).find(
+    (project) => project.id !== projectId && projectCatalogNameKey(project.name) === projectCatalogNameKey(name),
+  );
+  if (duplicate) {
+    alert("Tên dự án này đã có trong danh mục.");
+    return;
+  }
+  const actor = currentActorInfo();
+  const timestamp = new Date().toISOString();
+  const existing = projectId ? projectById(projectId) : null;
+  const savedProject = existing
+    ? {
+        ...existing,
+        name,
+        updatedAt: timestamp,
+        updatedById: actor.id,
+        updatedByName: actor.name,
+      }
+    : {
+        id: uid("project"),
+        name,
+        createdAt: timestamp,
+        createdById: actor.id,
+        createdByName: actor.name,
+        updatedAt: timestamp,
+        updatedById: actor.id,
+        updatedByName: actor.name,
+      };
+  state.projectCatalog = existing
+    ? state.projectCatalog.map((project) => (project.id === existing.id ? savedProject : project))
+    : [...state.projectCatalog, savedProject];
+  logActivity({
+    action: existing ? "Cập nhật danh mục dự án" : "Thêm dự án vào danh mục",
+    module: "Công việc",
+    targetType: "project-catalog",
+    targetId: savedProject.id,
+    title: savedProject.name,
+    details: existing ? `Đổi tên dự án thành ${savedProject.name}.` : `Thêm dự án ${savedProject.name}.`,
+  });
+  saveState();
+  resetTaskProjectCatalogForm();
+  renderAll();
+}
 
-
-
-
-function renderTaskProjectFilterOptions(visibleTasks = null) {
+function renderTaskProjectFilterOptions() {
   const select = byId("taskProjectFilter");
   if (!select) return;
   const selected = select.value;
   const projects = [...new Set(
     [
-      ...(visibleTasks || state.tasks.filter((task) => canViewTaskRecord(task)))
+      ...state.tasks
+        .filter((task) => canViewTaskRecord(task))
         .map((task) => projectNameForTask(task))
         .filter(Boolean),
       ...taskProjectOptions().map((project) => project.label),
@@ -9151,7 +8871,7 @@ function renderTaskProjectFilterOptions(visibleTasks = null) {
   select.value = projects.includes(selected) ? selected : "";
 }
 
-function renderTaskDepartmentFilterOptions(visibleTasks = null) {
+function renderTaskDepartmentFilterOptions() {
   const select = byId("taskDepartmentFilter");
   if (!select) return;
   const canUseFilter = canViewAllData();
@@ -9163,7 +8883,8 @@ function renderTaskDepartmentFilterOptions(visibleTasks = null) {
   }
   const selected = currentTaskDepartmentFilter();
   const departmentIds = new Set(
-    (visibleTasks || state.tasks.filter((task) => canViewTaskRecord(task)))
+    state.tasks
+      .filter((task) => canViewTaskRecord(task))
       .flatMap((task) => taskParticipantIds(task))
       .map((personId) => personById(personId)?.departmentId || "")
       .filter(Boolean),
@@ -9177,7 +8898,6 @@ function renderTaskDepartmentFilterOptions(visibleTasks = null) {
 }
 
 function resetTaskBulkImport() {
-  taskBulkImportReadGeneration++;
   taskBulkImportState = { rows: [], errors: [], fileName: "" };
   const input = byId("taskBulkImportFile");
   if (input) input.value = "";
@@ -9188,10 +8908,12 @@ function resetTaskBulkImport() {
   byId("confirmTaskBulkImport").disabled = true;
 }
 
-function openTaskBulkImportDialog(...args) {
-  if (!canAccessView("tasks")) return false;
-  if (activeViewId() !== "tasks") switchView("tasks");
-  return runTaskFeature("tasks-import", "openTaskBulkImportDialog", args);
+function openTaskBulkImportDialog() {
+  if (!isAdmin()) return;
+  resetTaskBulkImport();
+  const dialog = byId("taskBulkImportDialog");
+  dialog.classList.remove("is-hidden");
+  dialog.setAttribute("aria-hidden", "false");
 }
 
 function closeTaskBulkImportDialog() {
@@ -9202,52 +8924,498 @@ function closeTaskBulkImportDialog() {
   resetTaskBulkImport();
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-async function handleTaskBulkImportFile(...args) {
-  return runTaskFeature("tasks-import", "handleTaskBulkImportFile", args);
+function normalizeTaskBulkImportKey(value) {
+  return normalizeSearchText(value).replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-function downloadTaskBulkImportTemplate(...args) {
-  return runTaskFeature("tasks-import", "downloadTaskBulkImportTemplate", args);
+function taskBulkImportColumnMap(headers) {
+  const normalizedHeaders = headers.map((header) => normalizeTaskBulkImportKey(header));
+  return Object.fromEntries(
+    Object.entries(taskBulkImportHeaders).map(([field, aliases]) => [
+      field,
+      normalizedHeaders.findIndex((header) => aliases.some((alias) => header === normalizeTaskBulkImportKey(alias))),
+    ]),
+  );
 }
 
-function importTaskBulkRows(...args) {
-  return runTaskFeature("tasks-import", "importTaskBulkRows", args);
+function taskBulkImportCell(row, columns, field) {
+  const index = Number(columns[field]);
+  return index >= 0 ? String(row[index] ?? "").trim() : "";
+}
+
+function parseTaskBulkImportCsv(text) {
+  const source = String(text || "").replace(/^\uFEFF/, "");
+  const firstLine = source.split(/\r?\n/, 1)[0] || "";
+  const delimiter = [";", ",", "\t"].reduce(
+    (selected, candidate) => (firstLine.split(candidate).length > firstLine.split(selected).length ? candidate : selected),
+    ";",
+  );
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quoted && character === '"' && source[index + 1] === '"') {
+      cell += '"';
+      index += 1;
+      continue;
+    }
+    if (character === '"') {
+      quoted = !quoted;
+      continue;
+    }
+    if (!quoted && character === delimiter) {
+      row.push(cell.trim());
+      cell = "";
+      continue;
+    }
+    if (!quoted && (character === "\n" || character === "\r")) {
+      if (character === "\r" && source[index + 1] === "\n") index += 1;
+      row.push(cell.trim());
+      if (row.some((value) => value)) rows.push(row);
+      row = [];
+      cell = "";
+      continue;
+    }
+    cell += character;
+  }
+  row.push(cell.trim());
+  if (row.some((value) => value)) rows.push(row);
+  if (quoted) throw new Error("Tệp CSV có dấu nháy kép chưa được đóng.");
+  return rows;
+}
+
+function readTaskBulkImportZipEntries(buffer) {
+  const data = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  let endOffset = -1;
+  for (let offset = Math.max(0, data.length - 65557); offset <= data.length - 22; offset += 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) endOffset = offset;
+  }
+  if (endOffset < 0) throw new Error("Tệp Excel không có cấu trúc ZIP hợp lệ.");
+  const entryCount = view.getUint16(endOffset + 10, true);
+  let offset = view.getUint32(endOffset + 16, true);
+  const entries = new Map();
+  const decoder = new TextDecoder();
+  for (let index = 0; index < entryCount; index += 1) {
+    if (view.getUint32(offset, true) !== 0x02014b50) throw new Error("Tệp Excel có danh mục ZIP không hợp lệ.");
+    const method = view.getUint16(offset + 10, true);
+    const compressedSize = view.getUint32(offset + 20, true);
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const localOffset = view.getUint32(offset + 42, true);
+    const name = decoder.decode(data.slice(offset + 46, offset + 46 + nameLength));
+    entries.set(name, { method, compressedSize, localOffset });
+    offset += 46 + nameLength + extraLength + commentLength;
+  }
+  return { data, view, entries };
+}
+
+async function readTaskBulkImportZipText(archive, name) {
+  const entry = archive.entries.get(name);
+  if (!entry) return "";
+  const { data, view } = archive;
+  if (view.getUint32(entry.localOffset, true) !== 0x04034b50) throw new Error("Tệp Excel có dữ liệu ZIP không hợp lệ.");
+  const nameLength = view.getUint16(entry.localOffset + 26, true);
+  const extraLength = view.getUint16(entry.localOffset + 28, true);
+  const start = entry.localOffset + 30 + nameLength + extraLength;
+  const compressed = data.slice(start, start + entry.compressedSize);
+  let output;
+  if (entry.method === 0) {
+    output = compressed;
+  } else if (entry.method === 8 && typeof DecompressionStream === "function") {
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    output = new Uint8Array(await new Response(stream).arrayBuffer());
+  } else {
+    throw new Error("Trình duyệt không hỗ trợ đọc định dạng nén của tệp Excel này. Hãy lưu lại dưới dạng .xlsx hoặc .csv.");
+  }
+  return new TextDecoder().decode(output);
+}
+
+function taskBulkImportColumnIndex(cellReference) {
+  const letters = String(cellReference || "").match(/[A-Z]+/i)?.[0] || "A";
+  return [...letters.toUpperCase()].reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+}
+
+function taskBulkImportExcelDate(value) {
+  const serial = Number(value);
+  if (!Number.isFinite(serial) || serial < 20000 || serial > 90000) return "";
+  const date = new Date((Math.floor(serial) - 25569) * 86400000);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+}
+
+async function parseTaskBulkImportXlsx(buffer) {
+  const archive = readTaskBulkImportZipEntries(buffer);
+  const sharedStringsXml = await readTaskBulkImportZipText(archive, "xl/sharedStrings.xml");
+  const sharedStrings = sharedStringsXml
+    ? Array.from(new DOMParser().parseFromString(sharedStringsXml, "application/xml").getElementsByTagName("si")).map((item) =>
+        Array.from(item.getElementsByTagName("t")).map((text) => text.textContent || "").join(""),
+      )
+    : [];
+  const sheetName = [...archive.entries.keys()]
+    .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
+    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))[0];
+  if (!sheetName) throw new Error("Không tìm thấy trang dữ liệu trong tệp Excel.");
+  const sheetXml = await readTaskBulkImportZipText(archive, sheetName);
+  const documentXml = new DOMParser().parseFromString(sheetXml, "application/xml");
+  if (documentXml.getElementsByTagName("parsererror").length) throw new Error("Không đọc được nội dung XML của tệp Excel.");
+  return Array.from(documentXml.getElementsByTagName("row")).map((row) => {
+    const values = [];
+    Array.from(row.getElementsByTagName("c")).forEach((cell) => {
+      const index = taskBulkImportColumnIndex(cell.getAttribute("r"));
+      const type = cell.getAttribute("t") || "";
+      const valueNode = cell.getElementsByTagName("v")[0];
+      const inlineText = Array.from(cell.getElementsByTagName("t")).map((item) => item.textContent || "").join("");
+      const raw = valueNode?.textContent || inlineText || "";
+      values[index] = type === "s" ? sharedStrings[Number(raw)] || "" : type === "inlineStr" ? inlineText : raw;
+    });
+    return values.map((value) => String(value ?? "").trim());
+  }).filter((row) => row.some((value) => value));
+}
+
+function normalizeTaskBulkImportDate(value) {
+  const text = String(value ?? "").trim();
+  const excelDate = taskBulkImportExcelDate(text);
+  if (excelDate) return excelDate;
+  const iso = text.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+  const vietnam = text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  const parts = iso ? [iso[1], iso[2], iso[3]] : vietnam ? [vietnam[3], vietnam[2], vietnam[1]] : null;
+  if (!parts) return "";
+  const result = `${parts[0]}-${padDatePart(parts[1])}-${padDatePart(parts[2])}`;
+  const date = new Date(`${result}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === result ? result : "";
+}
+
+function taskBulkImportPerson(reference) {
+  const raw = String(reference || "").trim();
+  if (!raw) return null;
+  const byId = personById(raw);
+  if (byId) return byId;
+  const normalized = normalizeSearchText(raw);
+  const directMatches = state.people.filter((person) => normalizeSearchText(person.name) === normalized);
+  if (directMatches.length === 1) return directMatches[0];
+  const accountMatches = state.accounts
+    .filter((account) => normalizeSearchText(account.username) === normalized || normalizeSearchText(account.displayName) === normalized)
+    .map((account) => personById(account.personId))
+    .filter(Boolean);
+  return accountMatches.length === 1 ? accountMatches[0] : null;
+}
+
+function taskBulkImportWorkType(value) {
+  const normalized = normalizeSearchText(value);
+  if (!normalized || normalized === "routine" || normalized.includes("thuong xuyen")) return TASK_WORK_TYPE_ROUTINE;
+  if (normalized === "arising" || normalized.includes("phat sinh")) return TASK_WORK_TYPE_ARISING;
+  return "";
+}
+
+function taskBulkImportRecurrence(value) {
+  const normalized = normalizeSearchText(value);
+  if (!normalized || normalized === "none" || normalized.includes("khong dinh ky")) return TASK_RECURRENCE_NONE;
+  if (normalized === "daily" || normalized.includes("hang ngay")) return TASK_RECURRENCE_DAILY;
+  if (normalized === "weekly" || normalized.includes("hang tuan")) return TASK_RECURRENCE_WEEKLY;
+  if (normalized === "monthly" || normalized.includes("hang thang")) return TASK_RECURRENCE_MONTHLY;
+  if (normalized === "quarterly" || normalized.includes("hang quy")) return TASK_RECURRENCE_QUARTERLY;
+  return "";
+}
+
+function taskBulkImportStatus(value) {
+  const normalized = normalizeSearchText(value);
+  if (!normalized || normalized.includes("chuan bi") || normalized.includes("chua bat dau")) return TASK_STATUS_PREPARING;
+  if (normalized.includes("dang thuc hien")) return "Đang thực hiện";
+  if (normalized.includes("hoan thanh")) return TASK_STATUS_COMPLETED;
+  // "Quá hạn" is calculated from the deadline, never accepted as a manually-set status.
+  if (normalized.includes("qua han")) return "Đang thực hiện";
+  return "";
+}
+
+function taskBulkImportSignature(row) {
+  return [normalizeSearchText(row.title), row.ownerId, projectCatalogNameKey(row.projectName), row.startDate, row.due].join("|");
+}
+
+function validateTaskBulkImportRows(rows) {
+  if (!rows.length) throw new Error("Tệp chưa có dòng dữ liệu.");
+  const [headers, ...dataRows] = rows;
+  const columns = taskBulkImportColumnMap(headers);
+  const missingHeaders = ["title", "project", "owner", "category", "startDate", "due"].filter((field) => columns[field] < 0);
+  if (missingHeaders.length) {
+    const labels = {
+      title: "Tên công việc",
+      project: "Danh mục dự án",
+      owner: "Người thực hiện",
+      category: "Danh mục nhiệm vụ",
+      startDate: "Ngày bắt đầu",
+      due: "Ngày hoàn thành",
+    };
+    throw new Error(`Thiếu cột bắt buộc: ${missingHeaders.map((field) => labels[field]).join(", ")}.`);
+  }
+  if (dataRows.length > TASK_BULK_IMPORT_MAX_ROWS) throw new Error(`Mỗi lần chỉ nhập tối đa ${TASK_BULK_IMPORT_MAX_ROWS} công việc.`);
+
+  const existingSignatures = new Set(
+    state.tasks.map((task) => taskBulkImportSignature({
+      title: task.title,
+      ownerId: task.ownerId,
+      projectName: projectNameForTask(task),
+      startDate: task.startDate || "",
+      due: task.due || "",
+    })),
+  );
+  const importedSignatures = new Set();
+  const validatedRows = [];
+  const errors = [];
+
+  dataRows.forEach((source, index) => {
+    const line = index + 2;
+    const messages = [];
+    const title = taskBulkImportCell(source, columns, "title");
+    const projectName = normalizedProjectCatalogName(taskBulkImportCell(source, columns, "project"));
+    const ownerReference = taskBulkImportCell(source, columns, "owner");
+    const owner = taskBulkImportPerson(ownerReference);
+    const categorySource = taskBulkImportCell(source, columns, "category");
+    const startDate = normalizeTaskBulkImportDate(taskBulkImportCell(source, columns, "startDate"));
+    const due = normalizeTaskBulkImportDate(taskBulkImportCell(source, columns, "due"));
+    if (!title) messages.push("Thiếu tên công việc");
+    if (!projectName) messages.push("Thiếu danh mục dự án");
+    if (!owner) messages.push(`Không tìm thấy hoặc trùng người thực hiện: ${ownerReference || "trống"}`);
+    if (!startDate) messages.push("Ngày bắt đầu không hợp lệ");
+    if (!due) messages.push("Ngày hoàn thành không hợp lệ");
+    if (startDate && due && startDate > due) messages.push("Ngày bắt đầu phải trước hoặc bằng ngày hoàn thành");
+    const category = owner
+      ? taskCategoryOptionsForPerson(owner.id).find((option) => normalizeSearchText(option) === normalizeSearchText(categorySource)) || ""
+      : "";
+    if (!category) messages.push(`Tiêu chí KPI không đúng với người thực hiện: ${categorySource || "trống"}`);
+    const workType = taskBulkImportWorkType(taskBulkImportCell(source, columns, "workType"));
+    if (!workType) messages.push("Loại công việc không hợp lệ");
+    const recurrence = taskBulkImportRecurrence(taskBulkImportCell(source, columns, "recurrence"));
+    if (!recurrence) messages.push("Định kỳ không hợp lệ");
+    const status = taskBulkImportStatus(taskBulkImportCell(source, columns, "status"));
+    if (!status) messages.push("Trạng thái không hợp lệ");
+    const progressText = taskBulkImportCell(source, columns, "progress");
+    const progress = progressText === "" ? (status === TASK_STATUS_COMPLETED ? 100 : 0) : Number(String(progressText).replace(",", "."));
+    if (!Number.isFinite(progress) || progress < 0 || progress > 100) messages.push("Tiến độ phải từ 0 đến 100");
+    if (status === TASK_STATUS_COMPLETED && Number(progress) < 100) messages.push("Công việc Hoàn thành cần tiến độ 100%");
+
+    const collaboratorIds = [];
+    const collaboratorSource = taskBulkImportCell(source, columns, "collaborators");
+    collaboratorSource
+      .split(/[;|,\n]+/)
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .forEach((reference) => {
+        const collaborator = taskBulkImportPerson(reference);
+        if (!collaborator) {
+          messages.push(`Không tìm thấy hoặc trùng người phối hợp: ${reference}`);
+        } else if (collaborator.id !== owner?.id && !collaboratorIds.includes(collaborator.id)) {
+          collaboratorIds.push(collaborator.id);
+        }
+      });
+
+    const record = {
+      line,
+      title,
+      projectName,
+      ownerId: owner?.id || "",
+      ownerName: owner?.name || ownerReference,
+      collaboratorIds,
+      category,
+      workType,
+      recurrence,
+      startDate,
+      due,
+      status,
+      progress: Number.isFinite(progress) ? progress : 0,
+      note: taskBulkImportCell(source, columns, "note"),
+      errors: messages,
+    };
+    const signature = taskBulkImportSignature(record);
+    if (!messages.length && (existingSignatures.has(signature) || importedSignatures.has(signature))) {
+      record.errors.push("Trùng công việc đã có hoặc trùng một dòng khác trong tệp");
+    }
+    if (!record.errors.length) importedSignatures.add(signature);
+    if (record.errors.length) errors.push({ line, messages: record.errors });
+    validatedRows.push(record);
+  });
+  return { rows: validatedRows, errors };
+}
+
+function renderTaskBulkImportPreview() {
+  const rows = taskBulkImportState.rows;
+  const errors = taskBulkImportState.errors;
+  const validCount = rows.filter((row) => !row.errors.length).length;
+  const existingProjectKeys = new Set((state.projectCatalog || []).map((project) => projectCatalogNameKey(project.name)));
+  const safeNewProjectCount = new Set(
+    rows.filter((row) => !row.errors.length).map((row) => projectCatalogNameKey(row.projectName)).filter((key) => !existingProjectKeys.has(key)),
+  ).size;
+  byId("taskBulkImportSummary").textContent = taskBulkImportState.fileName
+    ? `${taskBulkImportState.fileName}: ${rows.length} dòng dữ liệu · ${validCount} hợp lệ · ${errors.length} lỗi · ${safeNewProjectCount} dự án mới sẽ được thêm.`
+    : "Chưa chọn tệp để kiểm tra.";
+  byId("confirmTaskBulkImport").disabled = !validCount || Boolean(errors.length);
+  byId("taskBulkImportPreview").innerHTML = rows.length
+    ? rows.slice(0, 50).map((row) => `
+        <tr>
+          <td>${row.line}</td>
+          <td>${escapeHtml(row.title || "-")}</td>
+          <td>${escapeHtml(row.projectName || "-")}</td>
+          <td>${escapeHtml(row.ownerName || "-")}</td>
+          <td>${escapeHtml(row.category || "-")}</td>
+          <td>${escapeHtml(row.startDate ? `${formatDate(row.startDate)} - ${formatDate(row.due)}` : "-")}</td>
+          <td>${row.errors.length ? `<span class="badge bad">${escapeHtml(row.errors.join("; "))}</span>` : '<span class="badge good">Hợp lệ</span>'}</td>
+        </tr>
+      `).join("")
+    : '<tr><td colspan="7" class="empty-cell">Chưa có dữ liệu xem trước.</td></tr>';
+  const errorBox = byId("taskBulkImportErrors");
+  errorBox.classList.toggle("is-hidden", !errors.length);
+  errorBox.innerHTML = errors.length
+    ? `<strong>Cần sửa ${errors.length} dòng trước khi nhập:</strong><ul>${errors.slice(0, 12).map((error) => `<li>Dòng ${error.line}: ${escapeHtml(error.messages.join("; "))}</li>`).join("")}${errors.length > 12 ? `<li>... và ${errors.length - 12} dòng khác.</li>` : ""}</ul>`
+    : "";
+}
+
+async function parseTaskBulkImportFile(file) {
+  if (!file) return [];
+  if (Number(file.size) > TASK_BULK_IMPORT_MAX_FILE_BYTES) {
+    throw new Error("Tệp nhập công việc không được vượt quá 10 MB.");
+  }
+  const name = String(file.name || "").toLowerCase();
+  if (name.endsWith(".csv")) return parseTaskBulkImportCsv(await file.text());
+  if (name.endsWith(".xlsx")) return parseTaskBulkImportXlsx(await file.arrayBuffer());
+  throw new Error("Chỉ hỗ trợ tệp .xlsx hoặc .csv.");
+}
+
+async function handleTaskBulkImportFile(file) {
+  if (!isAdmin() || !file) return;
+  resetTaskBulkImport();
+  byId("taskBulkImportSummary").textContent = "Đang đọc và kiểm tra tệp Excel...";
+  try {
+    const rows = await parseTaskBulkImportFile(file);
+    const validated = validateTaskBulkImportRows(rows);
+    taskBulkImportState = { ...validated, fileName: file.name || "Tệp Excel" };
+    renderTaskBulkImportPreview();
+  } catch (error) {
+    taskBulkImportState = { rows: [], errors: [], fileName: "" };
+    byId("taskBulkImportSummary").textContent = error?.message || "Không thể đọc tệp Excel.";
+    byId("taskBulkImportPreview").innerHTML = '<tr><td colspan="7" class="empty-cell">Không có dữ liệu hợp lệ để xem trước.</td></tr>';
+  }
+}
+
+function downloadTaskBulkImportTemplate() {
+  const headers = ["Tên công việc", "Danh mục dự án", "Người thực hiện", "Người phối hợp", "Danh mục nhiệm vụ", "Loại công việc", "Định kỳ", "Ngày bắt đầu", "Ngày hoàn thành", "Trạng thái", "Tiến độ (%)", "Nội dung công việc / Báo cáo tiến độ"];
+  const content = `\uFEFF${headers.join(";")}\n`;
+  const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "mau-nhap-cong-viec.csv";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function importTaskBulkRows() {
+  if (!isAdmin()) return;
+  const rows = taskBulkImportState.rows.filter((row) => !row.errors.length);
+  if (!rows.length || taskBulkImportState.errors.length) return;
+  if (!confirm(`Nhập ${rows.length} công việc mới vào hệ thống? Dữ liệu sẽ được đồng bộ với các tài khoản khác.`)) return;
+  const previous = {
+    tasks: state.tasks,
+    projectCatalog: state.projectCatalog,
+    evaluations: state.evaluations,
+    activityLog: state.activityLog,
+  };
+  const timestamp = new Date().toISOString();
+  const actor = currentActorInfo();
+  const projectsByName = new Map((state.projectCatalog || []).map((project) => [projectCatalogNameKey(project.name), project]));
+  const newProjects = [];
+  rows.forEach((row) => {
+    const key = projectCatalogNameKey(row.projectName);
+    if (projectsByName.has(key)) return;
+    const project = applyRecordAudit({ id: uid("project"), name: row.projectName }, null);
+    projectsByName.set(key, project);
+    newProjects.push(project);
+  });
+  const importedTasks = rows.map((row) => {
+    const project = projectsByName.get(projectCatalogNameKey(row.projectName));
+    const completed = row.status === TASK_STATUS_COMPLETED;
+    return applyRecordAudit({
+      id: uid("task"),
+      kind: TASK_KIND_REGULAR,
+      title: row.title,
+      projectId: project?.id || "",
+      projectName: project?.name || row.projectName,
+      ownerId: row.ownerId,
+      collaboratorIds: row.collaboratorIds,
+      collaboratorId: "",
+      category: row.category,
+      workType: row.workType,
+      recurrence: row.recurrence,
+      startDate: row.startDate,
+      due: row.due,
+      dueTime: "",
+      status: row.status,
+      progress: row.progress,
+      qualityPercent: "",
+      attachments: [],
+      note: row.note,
+      customFields: {},
+      completionReviewStatus: completed ? "pending" : "",
+      completionReviewedAt: "",
+      completionReviewedById: "",
+      completionReviewedByName: "",
+      completionReviewNote: "",
+      completedAt: completed ? timestamp : "",
+      completedById: completed ? actor.id : "",
+      completedByName: completed ? actor.name : "",
+      progressReports: row.note ? [{
+        id: uid("task-report"),
+        progress: row.progress,
+        status: row.status,
+        previousStatus: "",
+        action: "Nhập hàng loạt từ Excel",
+        note: row.note,
+        createdAt: timestamp,
+        createdById: actor.id,
+        createdBy: actor.name,
+      }] : [],
+    }, null);
+  });
+  try {
+    state.projectCatalog = [...(state.projectCatalog || []), ...newProjects];
+    state.tasks = [...(state.tasks || []), ...importedTasks];
+    importedTasks.forEach((task) => {
+      syncPersonalEvaluationTaskScoresForTask(task);
+      const owner = personById(task.ownerId);
+      logActivity({
+        action: "Nhập hàng loạt từ Excel",
+        module: "Công việc",
+        targetType: "task",
+        targetId: task.id,
+        personId: task.ownerId,
+        departmentId: owner?.departmentId || "",
+        period: taskPeriod(task),
+        title: task.title,
+        details: `${task.projectName} · ${taskOwnerName(task, "Chưa rõ người thực hiện")} · ${task.category} · ${normalizeTaskStatus(task.status)}`,
+        score: `${formatScore(task.progress)}%`,
+      });
+    });
+    newProjects.forEach((project) => logActivity({
+      action: "Thêm dự án từ Excel",
+      module: "Công việc",
+      targetType: "project-catalog",
+      targetId: project.id,
+      title: project.name,
+      details: "Tự tạo khi nhập hàng loạt công việc.",
+    }));
+    saveState();
+    closeTaskBulkImportDialog();
+    renderAll();
+    alert(`Đã nhập ${importedTasks.length} công việc${newProjects.length ? ` và thêm ${newProjects.length} dự án mới` : ""}.`);
+  } catch (error) {
+    state.tasks = previous.tasks;
+    state.projectCatalog = previous.projectCatalog;
+    state.evaluations = previous.evaluations;
+    state.activityLog = previous.activityLog;
+    alert(error?.message || "Không thể lưu dữ liệu nhập từ Excel.");
+  }
 }
 
 function taskFilterDate(task) {
@@ -9284,26 +9452,19 @@ function clearTaskTimeFilter() {
   byId("taskDateTo").value = "";
 }
 
-function taskViewRecords(now = new Date()) {
-  return state.tasks
-    .map((task) => ({ ...task, status: normalizeTaskStatus(task.status), computedStatus: getDueStatus(task, now) }))
-    .filter((task) => canViewTaskRecord(task));
-}
-
-function filterTaskViewRecords(rows, { search = "", status = "", timeFilter = currentTaskTimeFilter(),
-  projectFilter = currentTaskProjectFilter(), departmentId = currentTaskDepartmentFilter(), personId = currentTaskPersonFilter() } = {}) {
-  const keyword = (search || "").trim().toLowerCase();
-  return rows.filter((task) => taskMatchesDisplayScope(task)
-    && taskMatchesStatusFilter(task, status)
-    && taskMatchesTimeFilter(task, timeFilter)
-    && taskMatchesProjectFilter(task, projectFilter)
-    && taskMatchesDepartmentFilter(task, departmentId)
-    && (!personId || taskParticipantIds(task).includes(personId))
-    && (!keyword || indexedTaskBoardSearchText(task).includes(keyword)));
-}
-
 function visibleTaskRecords(search = "", status = "", timeFilter = currentTaskTimeFilter(), projectFilter = currentTaskProjectFilter(), departmentId = currentTaskDepartmentFilter()) {
-  return filterTaskViewRecords(taskViewRecords(), { search, status, timeFilter, projectFilter, departmentId });
+  const keyword = (search || "").trim().toLowerCase();
+  const personId = currentTaskPersonFilter();
+  return state.tasks
+    .map((task) => ({ ...task, status: normalizeTaskStatus(task.status), computedStatus: getDueStatus(task) }))
+    .filter((task) => canViewTaskRecord(task))
+    .filter((task) => taskMatchesDisplayScope(task))
+    .filter((task) => taskMatchesStatusFilter(task, status))
+    .filter((task) => taskMatchesTimeFilter(task, timeFilter))
+    .filter((task) => taskMatchesProjectFilter(task, projectFilter))
+    .filter((task) => taskMatchesDepartmentFilter(task, departmentId))
+    .filter((task) => !personId || taskParticipantIds(task).includes(personId))
+    .filter((task) => !keyword || indexedTaskBoardSearchText(task).includes(keyword));
 }
 
 function visibleRegularTaskRecords(search = "", status = "", timeFilter = currentTaskTimeFilter()) {
@@ -9324,8 +9485,16 @@ function pendingTaskCompletionRecords(filterOptions = {}) {
   const departmentId = filterOptions.departmentId ?? currentTaskDepartmentFilter();
   const personId = filterOptions.personId ?? currentTaskPersonFilter();
   // The panel has its own fixed status: completed work waiting for review.
-  return filterTaskViewRecords(taskViewRecords(), { search, status: TASK_STATUS_PENDING_REVIEW,
-    timeFilter, projectFilter, departmentId, personId })
+  return state.tasks
+    .map((task) => ({ ...task, status: normalizeTaskStatus(task.status), computedStatus: getDueStatus(task) }))
+    .filter((task) => taskMatchesDisplayScope(task))
+    .filter((task) => canViewTaskRecord(task))
+    .filter(taskCompletionNeedsReview)
+    .filter((task) => taskMatchesTimeFilter(task, timeFilter))
+    .filter((task) => taskMatchesProjectFilter(task, projectFilter))
+    .filter((task) => taskMatchesDepartmentFilter(task, departmentId))
+    .filter((task) => !personId || taskParticipantIds(task).includes(personId))
+    .filter((task) => !search || indexedTaskBoardSearchText(task).includes(search))
     .sort(compareTaskRecords);
 }
 
@@ -9347,26 +9516,244 @@ function pendingTaskCompletionFilterSummary() {
   return parts.join(" · ");
 }
 
-
-
-function openTaskCompletionPendingDetailDialog(...args) {
-  return runTaskFeature("tasks-board", "openTaskCompletionPendingDetailDialog", args);
+function renderTaskCompletionPendingList() {
+  const list = byId("taskCompletionPendingList");
+  if (!list) return;
+  const tasks = pendingTaskCompletionRecords();
+  const filterSummary = pendingTaskCompletionFilterSummary();
+  byId("taskCompletionPendingCount").textContent = String(tasks.length);
+  list.classList.toggle("empty-state", !tasks.length);
+  list.innerHTML = tasks.length
+    ? tasks.map((task) => {
+        const owner = taskOwnerName(task, "Chưa cập nhật");
+        const collaborators = taskCollaboratorNames(task);
+        const canReview = canReviewTaskCompletion(task);
+        return `
+          <article class="task-completion-pending-item">
+            <div class="task-completion-pending-main">
+              <button class="task-completion-pending-title" type="button" data-open-pending-task="${escapeHtml(task.id)}">${escapeHtml(task.title || "Công việc")}</button>
+              <div class="task-completion-pending-meta">
+                <span>${escapeHtml(projectNameForTask(task) || "Chưa gắn dự án")}</span>
+                <span>Hoàn thành ${escapeHtml(formatTaskDeadline(task) || "chưa cập nhật")}</span>
+                <span>Tiến độ ${formatScore(task.progress || 0)}%</span>
+              </div>
+              <p>${escapeHtml(owner)}${collaborators.length ? ` · ${escapeHtml(collaborators.join(", "))}` : ""}</p>
+            </div>
+            <div class="task-completion-pending-actions">
+              ${canReview ? `<button type="button" data-review-pending-task="${escapeHtml(task.id)}">Đánh giá</button>` : ""}
+              <button class="ghost" type="button" data-open-pending-task="${escapeHtml(task.id)}">Mở</button>
+            </div>
+          </article>
+        `;
+      }).join("")
+    : `Không có công việc chờ phê duyệt${filterSummary ? " theo điều kiện đang lọc" : ""}.`;
 }
 
-
-
-function renderTaskBoard(...args) {
-  return runTaskFeature("tasks-board", "renderTaskBoard", args);
+function openTaskCompletionPendingDetailDialog() {
+  const tasks = pendingTaskCompletionRecords();
+  const filterSummary = pendingTaskCompletionFilterSummary();
+  openTaskStatusDetailDialog(TASK_STATUS_PENDING_REVIEW, {
+    tasks,
+    title: "Chờ phê duyệt hoàn thành",
+    subtitle: `Danh sách công việc hoàn thành đang chờ đánh giá trong phạm vi ${taskDisplayScopeLabel()}${filterSummary ? ` · ${filterSummary}` : ""}.`,
+  });
 }
 
+function renderTaskPersonFilterNote() {
+  const note = byId("taskPersonFilterNote");
+  if (!note) return;
+  const person = personById(currentTaskPersonFilter());
+  note.classList.toggle("is-hidden", !person);
+  note.innerHTML = person
+    ? `<span>Đang xem công việc có liên quan tới <strong>${escapeHtml(person.name)}</strong>.</span><button class="ghost" data-clear-task-person-filter type="button">Bỏ lọc</button>`
+    : "";
+}
 
+function renderTaskBoard(options = {}) {
+  syncTaskDisplayScopeControls();
+  byId("openTaskForm")?.classList.toggle("is-hidden", !canCreateRegularTasks());
+  byId("openTaskBulkImport")?.classList.toggle("is-hidden", !isAdmin());
+  renderTaskProjectFilterOptions();
+  renderTaskDepartmentFilterOptions();
+  renderTaskCompletionPendingList();
+  renderTaskPersonFilterNote();
+  const search = byId("taskSearch").value.trim().toLowerCase();
+  const filter = byId("taskStatusFilter").value;
+  const timeFilter = currentTaskTimeFilter();
+  const projectFilter = currentTaskProjectFilter();
+  const departmentId = currentTaskDepartmentFilter();
+  const nextRenderSignature = [currentTaskDisplayScope(), search, filter, timeFilter.from, timeFilter.to, projectFilter, departmentId, currentTaskPersonFilter()].join("|");
+  if (taskBoardRenderSignature !== nextRenderSignature) {
+    taskBoardRenderSignature = nextRenderSignature;
+    taskBoardVisibleLimits.clear();
+  }
+  const tasks = visibleTaskRecords(search, filter, timeFilter, projectFilter, departmentId);
 
-function openTaskStatusDetailDialog(...args) {
-  return runTaskFeature("tasks-board", "openTaskStatusDetailDialog", args);
+  const renderTaskColumns = () => {
+    const boardStatuses = filter === TASK_STATUS_PENDING_REVIEW
+      ? [TASK_STATUS_PENDING_REVIEW]
+      : filter === TASK_STATUS_RECURRENCE_STOPPED ? [TASK_STATUS_RECURRENCE_STOPPED] : taskStatuses;
+    return boardStatuses
+      .map((status) => {
+        const statusTasks = tasks.filter((task) => taskMatchesStatusFilter(task, status));
+        const count = statusTasks.length;
+        const displayLimit = taskBoardVisibleLimits.get(status) || TASK_BOARD_INITIAL_RENDER_LIMIT;
+        const renderedTasks = statusTasks.slice(0, displayLimit);
+        const cards = renderedTasks
+          .map((task) => {
+            const collaboratorNames = taskCollaboratorNames(task);
+            const assigned = isAssignedTask(task);
+            const taskKind = normalizeTaskKind(task);
+            const editable = canEditTaskDetails(task) && !isRecurrenceStoppedTask(task);
+            const deletable = canDeleteTask(task);
+            const copyable = canCopyTask(task);
+            const reportable = canUpdateTaskProgress(task);
+            const reviewable = canReviewTaskCompletion(task);
+            const attachments = task.attachments || [];
+            const latestReport = latestTaskProgressReport(task);
+            const violations = taskViolationReasons(task);
+            const responseText = task.responseStatus
+              ? `${task.responseStatus}${task.responseAt ? ` · ${formatDateTime(task.responseAt)}` : ""}`
+              : "Chưa phản hồi";
+            const reportText = latestReport
+              ? `${formatScore(latestReport.progress)}% · ${formatDateTime(latestReport.createdAt)}`
+              : assigned
+                ? "Chưa có báo cáo tiến độ"
+                : "Chưa có cập nhật tiến độ";
+            const attachmentList = attachments.length
+              ? `<div class="task-attachments">${attachments
+                  .map((file) => taskAttachmentLinkHtml(file))
+                  .join("")}</div>`
+              : "";
+            return `
+              <article class="task-card task-card-clickable" data-open-task-detail="${escapeHtml(task.id)}">
+                <h4>${escapeHtml(task.title)}</h4>
+                ${projectNameForTask(task) ? `<div class="task-meta">Dự án: ${escapeHtml(projectNameForTask(task))}</div>` : ""}
+                <div class="task-meta">${assigned ? "Giao cho" : "Người thực hiện"} ${escapeHtml(taskOwnerName(task))} · bắt đầu ${escapeHtml(formatTaskStartDate(task) || "chưa có")} · hoàn thành ${escapeHtml(formatTaskDeadline(task) || "chưa có")}</div>
+                ${collaboratorNames.length ? `<div class="task-meta">Người phối hợp: ${escapeHtml(collaboratorNames.join(", "))}</div>` : ""}
+                ${!assigned ? `<div class="task-meta">${escapeHtml(taskWorkMeta(task))}</div>` : ""}
+                ${assigned ? `<div class="task-meta">Người giao: ${escapeHtml(task.assignedByName || task.createdBy || "Chưa ghi nhận")}</div>` : ""}
+                <span class="badge ${status === "Quá hạn" ? "bad" : status === "Hoàn thành" ? "good" : "warn"}">${escapeHtml(taskKindLabels[taskKind] || "Công việc")}: ${escapeHtml(task.category)}</span>
+                <div class="task-status-grid">
+                  ${assigned ? `<span><strong>Phản hồi:</strong> ${escapeHtml(responseText)}</span>` : ""}
+                  <span><strong>${assigned ? "Báo cáo" : "Cập nhật"}:</strong> ${escapeHtml(reportText)}</span>
+                  ${taskDeadlineExtensionPending(task) ? `<span class="task-extension-pending"><strong>Chờ duyệt gia hạn:</strong> ${escapeHtml(formatDate(task.deadlineExtensionRequestedDue) || "")}</span>` : ""}
+                  ${taskCompletionReviewStatus(task) ? `<span><strong>Đánh giá hoàn thành:</strong> ${taskCompletionReviewValueHtml(task)}</span>` : ""}
+                  <span><strong>Chất lượng:</strong> ${escapeHtml(taskQualityLabel(task))} · Thực hiện KPI ${formatScore(taskKpiActualScore(task))}</span>
+                </div>
+                <div class="progress" aria-label="Tiến độ ${task.progress}%"><span style="width:${clamp(task.progress, 0, 100)}%"></span></div>
+                ${violations.length ? `<div class="task-violation">${escapeHtml(violations.join("; "))}</div>` : ""}
+                ${attachmentList}
+                <div class="row-actions task-card-actions">
+                  ${reportable ? `<button class="task-progress-update-button" data-respond-task="${task.id}" type="button" title="Cập nhật" aria-label="Cập nhật"><span>Cập nhật</span></button>` : ""}
+                  ${editable ? `<button class="ghost task-icon-button" data-edit-task="${task.id}" type="button" title="Sửa công việc" aria-label="Sửa công việc"><span aria-hidden="true">&#9998;</span></button>` : ""}
+                  ${copyable ? `<button class="ghost task-icon-button" data-copy-task="${task.id}" type="button" title="Sao chép công việc" aria-label="Sao chép công việc"><span aria-hidden="true">&#9112;</span></button>` : ""}
+                  ${reviewable ? `<button class="ghost task-icon-button task-icon-approve" data-review-task="${task.id}" type="button" title="Duyệt hoàn thành" aria-label="Duyệt hoàn thành"><span aria-hidden="true">&#10003;</span></button>` : ""}
+                  ${deletable ? `<button class="ghost task-icon-button task-icon-delete" data-delete-task="${task.id}" type="button" title="Xóa công việc" aria-label="Xóa công việc"><span aria-hidden="true">&times;</span></button>` : ""}
+                  ${editable || copyable || deletable || reportable || reviewable ? "" : "<span class=\"muted\">Chỉ xem</span>"}
+                </div>
+              </article>
+            `;
+          })
+          .join("");
+        const remaining = Math.max(0, count - renderedTasks.length);
+        return `
+          <section class="task-column">
+            <button class="task-column-head" data-open-task-status="${escapeHtml(status)}" type="button" aria-label="Xem tất cả công việc trạng thái ${escapeHtml(status)}">
+              <span>${escapeHtml(status)}</span>
+              <strong>${count}</strong>
+            </button>
+            ${cards || "<div class=\"empty-state\">Không có công việc.</div>"}
+            ${remaining ? `<button class="ghost task-column-load-more" data-load-more-task-status="${escapeHtml(status)}" type="button">Hiển thị thêm ${Math.min(TASK_BOARD_RENDER_STEP, remaining)} công việc (${remaining} còn lại)</button>` : ""}
+          </section>
+        `;
+      })
+      .join("");
+  };
+
+  byId("taskBoard").innerHTML = `<div class="task-columns">${renderTaskColumns()}</div>`;
+  scheduleVisibleViewWork("tasks", () => hydrateTaskAttachmentLinks(byId("taskBoard")));
+  if (options.applyCustomization !== false) applyFieldCustomizations();
+}
+
+function renderTaskStatusDetailItem(task) {
+  const collaboratorNames = taskCollaboratorNames(task);
+  const status = task.computedStatus || getDueStatus(task);
+  const latestReport = latestTaskProgressReport(task);
+  const violations = taskViolationReasons(task);
+  const attachments = task.attachments || [];
+  const canOpen = canOpenTask(task);
+  return `
+    <article class="kpi-task-detail-item">
+      <div class="section-head">
+        <div>
+          <span class="badge ${taskStatusBadgeClass(status)}">${escapeHtml(status)}</span>
+          <h3>${escapeHtml(task.title)}</h3>
+        </div>
+        ${canOpen ? `<button class="ghost" data-open-status-task="${escapeHtml(task.id)}" type="button">Mở công việc</button>` : "<span class=\"muted\">Chỉ xem</span>"}
+      </div>
+      <div class="kpi-task-detail-meta">
+        <span><strong>${isAssignedTask(task) ? "Người được giao" : "Người thực hiện"}:</strong> ${escapeHtml(taskOwnerName(task))}</span>
+        <span><strong>Người phối hợp:</strong> ${escapeHtml(collaboratorNames.length ? collaboratorNames.join(", ") : "Không chọn")}</span>
+        <span><strong>Tên dự án:</strong> ${escapeHtml(projectNameForTask(task) || "Chưa cập nhật")}</span>
+        ${isAssignedTask(task) ? `<span><strong>Người giao:</strong> ${escapeHtml(task.assignedByName || task.createdBy || "Chưa ghi nhận")}</span>` : ""}
+        <span><strong>Nhóm công việc:</strong> ${escapeHtml(taskKindLabels[normalizeTaskKind(task)] || "Công việc")}</span>
+        <span><strong>Danh mục KPI:</strong> ${escapeHtml(task.category || "Chưa phân loại")}</span>
+        ${!isAssignedTask(task) ? `<span><strong>Loại công việc:</strong> ${escapeHtml(taskWorkTypeLabels[normalizeTaskWorkType(task)])}</span>` : ""}
+        ${!isAssignedTask(task) ? `<span><strong>Định kỳ:</strong> ${escapeHtml(taskRecurrenceLabels[normalizeTaskRecurrence(task)])}</span>` : ""}
+        <span><strong>Ngày bắt đầu:</strong> ${escapeHtml(formatTaskStartDate(task) || "Chưa có")}</span>
+        <span><strong>Ngày hoàn thành:</strong> ${escapeHtml(formatTaskDeadline(task) || "Chưa có")}</span>
+        <span><strong>Tiến độ:</strong> ${formatScore(task.progress)}%</span>
+        <span><strong>Đánh giá hoàn thành:</strong> ${taskCompletionReviewValueHtml(task)}</span>
+        <span><strong>Đánh giá chất lượng:</strong> ${escapeHtml(taskQualityLabel(task))}</span>
+        <span><strong>Điểm thực hiện KPI:</strong> ${formatScore(taskKpiActualScore(task))}</span>
+        <span><strong>Cập nhật gần nhất:</strong> ${escapeHtml(latestReport ? `${formatScore(latestReport.progress)}% - ${formatDateTime(latestReport.createdAt)}` : "Chưa có")}</span>
+        <span><strong>Hồ sơ:</strong> ${attachments.length ? `${attachments.length} tệp` : "Chưa có"}</span>
+      </div>
+      ${task.note ? `<p class="kpi-task-detail-note"><strong>Nội dung/Báo cáo:</strong> ${escapeHtml(task.note)}</p>` : ""}
+      ${latestReport?.note && latestReport.note !== task.note ? `<p class="kpi-task-detail-note"><strong>Báo cáo gần nhất:</strong> ${escapeHtml(latestReport.note)}</p>` : ""}
+      ${taskProgressReportListHtml(task)}
+      ${violations.length ? `<div class="task-violation">${escapeHtml(violations.join("; "))}</div>` : ""}
+    </article>
+  `;
+}
+
+function openTaskStatusDetailDialog(status, options = {}) {
+  const search = byId("taskSearch").value.trim();
+  const timeFilter = currentTaskTimeFilter();
+  const tasks = Array.isArray(options.tasks)
+    ? [...options.tasks].sort(compareTaskRecords)
+    : visibleTaskRecords(search, status, timeFilter).sort(compareTaskRecords);
+  const averageProgress = tasks.length ? tasks.reduce((sum, task) => sum + Number(task.progress || 0), 0) / tasks.length : 0;
+  const nextDeadlineTask = tasks.find((task) => taskDeadlineDate(task));
+  const rangeLabel = [
+    timeFilter.from && `từ ${formatDate(timeFilter.from)}`,
+    timeFilter.to && `đến ${formatDate(timeFilter.to)}`,
+  ].filter(Boolean).join(" ");
+  const reportTitle = options.title || status || "Tất cả trạng thái";
+  const reportSubtitle = options.subtitle || [
+    "Danh sách công việc",
+    `phạm vi ${taskDisplayScopeLabel()}`,
+    search && `đang lọc theo "${search}"`,
+    rangeLabel && `ngày hoàn thành ${rangeLabel}`,
+  ].filter(Boolean).join(" · ");
+  byId("taskStatusDetailTitle").textContent = `${reportTitle} (${tasks.length})`;
+  byId("taskStatusDetailSubtitle").textContent = reportSubtitle;
+  byId("taskStatusDetailContext").innerHTML = options.contextHtml || `
+    <span><strong>${tasks.length}</strong> công việc</span>
+    <span><strong>${formatScore(averageProgress)}%</strong> tiến độ bình quân</span>
+    <span><strong>${nextDeadlineTask ? formatTaskDeadline(nextDeadlineTask) : "Chưa có"}</strong> mốc hoàn thành gần nhất</span>
+  `;
+  byId("taskStatusDetailList").innerHTML = tasks.length
+    ? tasks.map(renderTaskStatusDetailItem).join("")
+    : `<div class="empty-state">Không có công việc thuộc trạng thái này.</div>`;
+  taskStatusDetailExport = taskStatusDetailExportData({ title: reportTitle, subtitle: reportSubtitle, tasks });
+  byId("exportTaskStatusDetailExcel").disabled = !tasks.length;
+  byId("taskStatusDetailDialog").classList.remove("is-hidden");
+  byId("taskStatusDetailDialog").setAttribute("aria-hidden", "false");
 }
 
 function closeTaskStatusDetailDialog() {
-  taskSurfaceGeneration++;
   byId("taskStatusDetailDialog").classList.add("is-hidden");
   byId("taskStatusDetailDialog").setAttribute("aria-hidden", "true");
 }
@@ -9388,7 +9775,6 @@ function closeDashboardDetailDialog() {
 }
 
 function closeTaskCompletionReviewDialog() {
-  taskSurfaceGeneration++;
   byId("taskCompletionReviewDialog").classList.add("is-hidden");
   byId("taskCompletionReviewDialog").setAttribute("aria-hidden", "true");
   byId("taskCompletionReviewForm").reset();
@@ -9421,57 +9807,398 @@ function updateTaskCompletionReviewQualityField() {
   timing.textContent = previewLabel ? `Kết quả Đạt sẽ được ghi nhận: ${previewLabel}` : "";
 }
 
-function openTaskCompletionReviewDialog(...args) {
-  return runTaskFeature("tasks-details", "openTaskCompletionReviewDialog", args);
+function openTaskCompletionReviewDialog(taskId) {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || !canReviewTaskCompletion(task)) return;
+  const currentStatus = getDueStatus(task);
+  byId("taskCompletionReviewTaskId").value = task.id;
+  byId("taskCompletionReviewStatus").value = taskCompletionIsApproved(task) ? "passed" : "";
+  byId("taskCompletionReviewQualityPercent").value = normalizeTaskQualityInput(task.qualityPercent);
+  byId("taskCompletionReviewNote").value = "";
+  updateTaskCompletionReviewQualityField();
+  byId("taskCompletionReviewTitle").textContent = `Duyệt hoàn thành: ${task.title}`;
+  byId("taskCompletionReviewSummary").textContent = `${taskOwnerName(task, "Chưa rõ người thực hiện")} · Trạng thái hiện tại: ${currentStatus} · Ngày hoàn thành: ${formatTaskDeadline(task) || "chưa cập nhật"}`;
+  byId("taskCompletionReviewDialog").classList.remove("is-hidden");
+  byId("taskCompletionReviewDialog").setAttribute("aria-hidden", "false");
+  byId("taskCompletionReviewStatus").focus();
 }
 
-async function reviewTaskCompletion(...args) {
-  return runTaskFeature("tasks-editor", "reviewTaskCompletion", args);
+function reviewTaskCompletion(taskId, decision, note = "", qualityPercent = "") {
+  const taskIndex = state.tasks.findIndex((item) => item.id === taskId);
+  const task = taskIndex >= 0 ? state.tasks[taskIndex] : null;
+  if (!task || !canReviewTaskCompletion(task) || !["passed", "failed"].includes(decision)) return false;
+
+  const timestamp = new Date().toISOString();
+  const actor = currentActorInfo();
+  const previousStatus = getDueStatus(task);
+  const previousWorkflowStatus = normalizeTaskStatus(task.status);
+  const approved = decision === "passed";
+  const assessedQuality = approved ? normalizeTaskQualityInput(qualityPercent) : "";
+  if (approved && assessedQuality === "") {
+    alert("Nhập Đánh giá chất lượng trước khi lưu kết quả Đạt.");
+    return false;
+  }
+  const wasApproved = taskCompletionIsApproved(task);
+  const completionReviewedAt = approved && wasApproved && task.completionReviewedAt ? task.completionReviewedAt : timestamp;
+  const returnedStatus = previousStatus === "Quá hạn" || taskIsPastDeadline(task) ? "Quá hạn" : "Đang thực hiện";
+  const completedAtForReview = task.completedAt || timestamp;
+  const lateCompletion = approved
+    ? task?.due
+      ? !isTimestampBeforeDeadline(completedAtForReview, task)
+      : false
+    : false;
+  const nextTask = {
+    ...task,
+    status: approved ? TASK_STATUS_COMPLETED : returnedStatus,
+    completionReviewStatus: decision,
+    completionReviewedAt,
+    completionReviewedById: actor.id,
+    completionReviewedByName: actor.name,
+    completionReviewNote: String(note || "").trim(),
+    lateCompletion,
+    qualityPercent: assessedQuality,
+    qualityAssessedAt: approved ? timestamp : "",
+    qualityAssessedById: approved ? actor.id : "",
+    qualityAssessedByName: approved ? actor.name : "",
+  };
+  if (approved) {
+    nextTask.completedAt = completedAtForReview;
+    nextTask.completedById = task.completedById || task.ownerId || "";
+    nextTask.completedByName = task.completedByName || personById(task.ownerId)?.name || "";
+  } else {
+    nextTask.completedAt = "";
+    nextTask.completedById = "";
+    nextTask.completedByName = "";
+  }
+  const nextStatus = getDueStatus(nextTask);
+  const completionTimingStatus = approved ? taskCompletionTimingStatus(nextTask) : "";
+  const completionTimingLabel = approved ? taskCompletionTimingLabel(nextTask) : "";
+  nextTask.progressReports = [
+    ...(task.progressReports || []),
+    {
+      id: uid("task-report"),
+      type: "completion-review",
+      decision,
+      action: approved
+        ? `${wasApproved ? "Cập nhật đánh giá chất lượng" : "Đánh giá hoàn thành: Đạt"}${completionTimingLabel ? ` · ${completionTimingLabel}` : ""} · Chất lượng: ${formatScore(assessedQuality)}%`
+        : `Đánh giá hoàn thành: Không đạt · Chuyển về ${returnedStatus}`,
+      previousStatus: previousWorkflowStatus,
+      status: normalizeTaskStatus(nextTask.status),
+      progress: Number(nextTask.progress || 0),
+      qualityPercent: assessedQuality,
+      completionTiming: completionTimingStatus,
+      note: String(note || "").trim(),
+      createdAt: timestamp,
+      createdById: actor.id,
+      createdBy: actor.name,
+    },
+  ];
+  const auditedTask = applyTaskRecordAudit(nextTask, task);
+  state.tasks = state.tasks.map((item, index) => (index === taskIndex ? auditedTask : item));
+  const gpmbAdvanced = approved && isGpmbWorkflowTask(auditedTask)
+    ? ensureGpmbWorkflowProgressionLocally(auditedTask.gpmbWorkflowId, auditedTask.id)
+    : false;
+  syncPersonalEvaluationTaskScoresForTask(auditedTask, task);
+  const owner = personById(auditedTask.ownerId);
+  logActivity({
+    action: approved
+      ? wasApproved
+        ? "Cập nhật đánh giá chất lượng"
+        : `Đánh giá công việc Đạt${completionTimingLabel ? ` · ${completionTimingLabel}` : ""}`
+      : `Đánh giá công việc Không đạt · Chuyển về ${returnedStatus}`,
+    module: "Công việc",
+    targetType: "task",
+    targetId: auditedTask.id,
+    personId: auditedTask.ownerId,
+    departmentId: owner?.departmentId || "",
+    period: taskPeriod(auditedTask),
+    detail: `${auditedTask.title} · ${previousWorkflowStatus} -> ${normalizeTaskStatus(auditedTask.status)}${approved && completionTimingLabel ? ` · ${completionTimingLabel}` : ""}${approved ? ` · chất lượng ${formatScore(assessedQuality)}%` : ""}${note ? ` · ${String(note).trim()}` : ""}`,
+  });
+  saveState();
+  renderAll();
+  if (gpmbAdvanced) showSystemToast("Đã chuyển bước GPMB", "Công việc của bước tiếp theo đã được phát sinh theo quy trình.", { tone: "success" });
+  return true;
 }
 
 function closeTaskDeadlineExtensionReviewDialog() {
-  taskSurfaceGeneration++;
   byId("taskDeadlineExtensionReviewDialog").classList.add("is-hidden");
   byId("taskDeadlineExtensionReviewDialog").setAttribute("aria-hidden", "true");
   byId("taskDeadlineExtensionReviewForm").reset();
 }
 
-function openTaskDeadlineExtensionReviewDialog(...args) {
-  return runTaskFeature("tasks-details", "openTaskDeadlineExtensionReviewDialog", args);
+function openTaskDeadlineExtensionReviewDialog(taskId) {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || !canReviewTaskDeadlineExtension(task)) return;
+  byId("taskDeadlineExtensionReviewTaskId").value = task.id;
+  byId("taskDeadlineExtensionReviewSummary").textContent = task.title || "Công việc";
+  byId("taskDeadlineExtensionCurrentDue").textContent = formatTaskDeadline(task) || "Chưa có";
+  byId("taskDeadlineExtensionRequestedDue").textContent = formatDate(task.deadlineExtensionRequestedDue) || "Chưa có";
+  byId("taskDeadlineExtensionRequester").textContent = task.deadlineExtensionRequestedByName || "Người thực hiện";
+  byId("taskDeadlineExtensionRequestReason").textContent = task.deadlineExtensionReason || "Chưa nêu lý do.";
+  byId("taskDeadlineExtensionReviewDecision").value = "";
+  byId("taskDeadlineExtensionReviewNote").value = "";
+  byId("taskDeadlineExtensionReviewDialog").classList.remove("is-hidden");
+  byId("taskDeadlineExtensionReviewDialog").setAttribute("aria-hidden", "false");
+  byId("taskDeadlineExtensionReviewDecision").focus();
 }
 
-async function reviewTaskDeadlineExtension(...args) {
-  return runTaskFeature("tasks-editor", "reviewTaskDeadlineExtension", args);
+async function reviewTaskDeadlineExtension(taskId, decision, note = "") {
+  const taskIndex = state.tasks.findIndex((item) => item.id === taskId);
+  const task = taskIndex >= 0 ? state.tasks[taskIndex] : null;
+  const reviewNote = String(note || "").trim();
+  const requestedDue = String(task?.deadlineExtensionRequestedDue || "");
+  if (!task || !canReviewTaskDeadlineExtension(task) || !["approved", "rejected"].includes(decision)) return false;
+  if (!await ensureTaskDeadlineExtensionReviewSupported()) return false;
+  if (reviewNote.length < 3) {
+    alert("Vui lòng ghi ý kiến duyệt (ít nhất 3 ký tự).");
+    return false;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDue) || requestedDue !== String(task.followUpDate || "") || requestedDue <= String(task.due || "")) {
+    alert("Đề nghị gia hạn không còn hợp lệ. Hãy tải lại dữ liệu công việc trước khi duyệt.");
+    return false;
+  }
+
+  const timestamp = new Date().toISOString();
+  const actor = currentActorInfo();
+  const approved = decision === "approved";
+  const nextTask = {
+    ...task,
+    due: approved ? requestedDue : task.due,
+    deadlineExtensionStatus: decision,
+    deadlineExtensionReviewedAt: timestamp,
+    deadlineExtensionReviewedById: actor.id,
+    deadlineExtensionReviewedByName: actor.name,
+    deadlineExtensionReviewNote: reviewNote,
+    progressReports: [
+      ...(task.progressReports || []),
+      {
+        id: uid("task-report"),
+        type: "deadline-extension-review",
+        decision,
+        action: approved
+          ? `Chấp nhận gia hạn đến ${formatDate(requestedDue)}`
+          : `Không chấp nhận gia hạn; giữ hạn ${formatTaskDeadline(task) || "hiện tại"}`,
+        note: reviewNote,
+        progress: Number(task.progress || 0),
+        status: normalizeTaskStatus(task.status),
+        createdAt: timestamp,
+        createdById: actor.id,
+        createdBy: actor.name,
+      },
+    ],
+  };
+  const auditedTask = applyTaskRecordAudit(nextTask, task);
+  state.tasks = state.tasks.map((item, index) => index === taskIndex ? auditedTask : item);
+  syncPersonalEvaluationTaskScoresForTask(auditedTask, task);
+  const owner = personById(auditedTask.ownerId);
+  logActivity({
+    action: approved ? "Chấp nhận gia hạn công việc" : "Không chấp nhận gia hạn công việc",
+    module: "Công việc",
+    targetType: "task",
+    targetId: auditedTask.id,
+    personId: auditedTask.ownerId,
+    departmentId: owner?.departmentId || "",
+    period: taskPeriod(auditedTask),
+    detail: `${auditedTask.title} · hạn ${formatTaskDeadline(task) || "chưa có"} -> ${formatTaskDeadline(auditedTask) || "chưa có"} · ${reviewNote}`,
+  });
+  saveState();
+  renderAll();
+  return true;
 }
 
 function restoreTaskDetailInlineEditor({ reset = false } = {}) {
   if (!taskDetailInlineEditor) return;
-  const { form, anchor } = taskDetailInlineEditor;
+  const { form, anchor, kind } = taskDetailInlineEditor;
   if (anchor?.parentNode) {
     anchor.parentNode.insertBefore(form, anchor.nextSibling);
     anchor.remove();
   }
   form.classList.remove("task-detail-inline-form");
   taskDetailInlineEditor = null;
-  if (reset) resetTaskForm();
+  if (reset) {
+    if (kind === TASK_KIND_ASSIGNED) resetAssignmentTaskForm();
+    else resetTaskForm();
+  }
 }
 
-
-
-function openTaskDetailInlineEditor(...args) {
-  return runTaskFeature("tasks-details", "openTaskDetailInlineEditor", args);
+function taskDetailActionMarkup(task) {
+  const actions = [];
+  const assigned = isAssignedTask(task);
+  const editable = canEditTaskDetails(task) && !isRecurrenceStoppedTask(task);
+  const copyable = canCopyTask(task);
+  const reportable = canUpdateTaskProgress(task);
+  const reviewable = canReviewTaskCompletion(task);
+  const endable = canEndTaskAssignment(task);
+  const deletable = canDeleteTask(task);
+  if (reportable) actions.push('<button class="task-progress-update-button" type="button" data-task-detail-action="report" title="Cập nhật" aria-label="Cập nhật"><span>Cập nhật</span></button>');
+  if (canStopTaskRecurrence(task)) actions.push('<button class="task-stop-recurrence-button" type="button" data-task-detail-action="stop-recurrence">Dừng định kỳ</button>');
+  if (editable) actions.push('<button class="ghost task-icon-button" type="button" data-task-detail-action="edit" title="Sửa công việc" aria-label="Sửa công việc"><span aria-hidden="true">&#9998;</span></button>');
+  if (copyable) actions.push('<button class="ghost task-icon-button" type="button" data-task-detail-action="copy" title="Sao chép công việc" aria-label="Sao chép công việc"><span aria-hidden="true">&#9112;</span></button>');
+  if (reviewable) actions.push('<button class="ghost task-icon-button task-icon-approve" type="button" data-task-detail-action="review" title="Duyệt hoàn thành" aria-label="Duyệt hoàn thành"><span aria-hidden="true">&#10003;</span></button>');
+  if (endable) actions.push('<button class="ghost task-icon-button" type="button" data-task-detail-action="end" title="Kết thúc công việc" aria-label="Kết thúc công việc"><span aria-hidden="true">&#9632;</span></button>');
+  if (deletable) actions.push('<button class="ghost task-icon-button task-icon-delete" type="button" data-task-detail-action="delete" title="Xóa công việc" aria-label="Xóa công việc"><span aria-hidden="true">&times;</span></button>');
+  return actions.length ? actions.join("") : '<span class="muted">Chỉ xem chi tiết công việc.</span>';
 }
 
-function deleteTaskRecord(...args) {
-  return runTaskFeature("tasks-details", "deleteTaskRecord", args);
+function openTaskDetailInlineEditor(taskId, focusId = "", { progressReportOnly = false } = {}) {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) return;
+  const assigned = isAssignedTask(task);
+  const form = byId(assigned ? "assignmentTaskForm" : "taskForm");
+  if (!form) return;
+  restoreTaskDetailInlineEditor({ reset: true });
+  const anchor = document.createElement("span");
+  anchor.className = "task-detail-form-anchor";
+  form.parentNode.insertBefore(anchor, form);
+  taskDetailInlineEditor = {
+    taskId: task.id,
+    kind: assigned ? TASK_KIND_ASSIGNED : TASK_KIND_REGULAR,
+    progressReportOnly: progressReportOnly && !assigned,
+    form,
+    anchor,
+  };
+
+  byId("taskDetailSubtitle").textContent = "Chỉnh sửa trực tiếp";
+  byId("taskDetailTitle").textContent = task.title || "Công việc";
+  byId("taskDetailMeta").classList.add("is-hidden");
+  byId("taskDetailActions").innerHTML = '<button class="ghost" type="button" data-task-detail-action="cancel-edit">Hủy chỉnh sửa</button>';
+  byId("taskDetailContent").innerHTML = `
+    <section class="task-detail-editor">
+      <h3>${assigned ? "Cập nhật công việc được giao" : "Cập nhật công việc"}</h3>
+      <div id="taskDetailEditorSlot"></div>
+    </section>
+  `;
+  byId("taskDetailEditorSlot").append(form);
+  form.classList.add("task-detail-inline-form");
+  if (assigned) populateAssignmentTaskForm(task);
+  else populateTaskForm(task);
+  if (taskDetailInlineEditor.progressReportOnly) byId("taskNote").value = "";
+
+  const target = byId(focusId) || byId(assigned ? "assignmentTaskTitle" : "taskTitle");
+  if (target && !target.disabled) {
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.focus({ preventScroll: true });
+  }
 }
 
-function openTaskDetailDialog(...args) {
-  return runTaskFeature("tasks-details", "openTaskDetailDialog", args);
+function deleteTaskRecord(taskId) {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || !canDeleteTask(task)) return false;
+  if (!confirm("Xóa vĩnh viễn công việc này? Dữ liệu công việc sẽ bị loại khỏi danh mục và đồng bộ xóa trên các thiết bị khác.")) return false;
+  registerDeletedId(taskId);
+  const owner = personById(task.ownerId);
+  state.tasks = state.tasks.filter((item) => item.id !== taskId);
+  syncPersonalEvaluationTaskScoresForTask(null, task);
+  logActivity({
+    action: "Xóa",
+    module: "Công việc",
+    targetType: "task",
+    targetId: taskId,
+    personId: task.ownerId,
+    departmentId: owner?.departmentId || "",
+    period: taskPeriod(task),
+    title: task.title,
+    details: `${taskOwnerName(task, "Chưa rõ người nhận")} · ${normalizeTaskStatus(task.status)}`,
+    score: `${formatScore(task.progress)}%`,
+  });
+  saveState();
+  renderAll();
+  return true;
+}
+
+function openTaskDetailDialog(taskId) {
+  restoreTaskDetailInlineEditor({ reset: true });
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || !canViewTaskRecord(task)) return;
+  const collaborators = taskCollaboratorNames(task);
+  const status = task.computedStatus || getDueStatus(task);
+  const assigned = isAssignedTask(task);
+  const latestReport = latestTaskProgressReport(task);
+  const blockerNote = String(task.blockerNote || "").trim();
+  const extensionReason = String(task.deadlineExtensionReason || "").trim();
+  const showBlockerNoteSeparately = blockerNote && blockerNote !== extensionReason;
+  const deadlineReviewButton = taskDeadlineExtensionPending(task) && canReviewTaskDeadlineExtension(task)
+    ? `<button class="task-progress-update-button task-deadline-review-button" type="button" data-review-deadline-extension="${escapeHtml(task.id)}">Duyệt gia hạn</button>`
+    : "";
+  const attachments = task.attachments || [];
+  const violations = taskViolationReasons(task);
+  const attachmentList = attachments.length
+    ? `<div class="task-detail-attachments">${attachments
+        .map((file) => taskAttachmentLinkHtml(file))
+        .join("")}</div>`
+    : `<p class="muted">Chưa có hồ sơ liên quan.</p>`;
+
+  byId("taskDetailSubtitle").textContent = taskKindLabels[normalizeTaskKind(task)] || "Công việc";
+  byId("taskDetailTitle").textContent = task.title || "Công việc";
+  byId("taskDetailActions").innerHTML = taskDetailActionMarkup(task);
+  byId("taskDetailMeta").classList.remove("is-hidden");
+  byId("taskDetailMeta").innerHTML = `
+    <span><strong>Trạng thái</strong><b class="badge ${taskStatusBadgeClass(status)}">${escapeHtml(status)}</b></span>
+    <span><strong>Tiến độ</strong><b>${formatScore(task.progress)}%</b></span>
+    <span><strong>Chất lượng</strong><b>${escapeHtml(taskQualityLabel(task))}</b></span>
+    <span><strong>Điểm thực hiện KPI</strong><b>${formatScore(taskKpiActualScore(task))}</b></span>
+  `;
+  byId("taskDetailContent").innerHTML = `
+    <section class="task-detail-section task-detail-information">
+      <h3>Thông tin công việc</h3>
+      <div class="task-detail-info-grid">
+        <span><strong>${assigned ? "Người được giao" : "Người thực hiện"}</strong>${escapeHtml(taskOwnerName(task, "Chưa cập nhật"))}</span>
+        <span><strong>Người phối hợp</strong>${escapeHtml(collaborators.length ? collaborators.join(", ") : "Chưa chọn")}</span>
+        ${assigned ? `<span><strong>Người giao</strong>${escapeHtml(task.assignedByName || task.createdBy || "Chưa cập nhật")}</span>` : ""}
+        <span><strong>Tên dự án</strong>${escapeHtml(projectNameForTask(task) || "Chưa cập nhật")}</span>
+        <span><strong>Danh mục nhiệm vụ</strong>${escapeHtml(task.category || "Chưa phân loại")}</span>
+        ${!assigned ? `<span><strong>Loại công việc</strong>${escapeHtml(taskWorkTypeLabels[normalizeTaskWorkType(task)] || "Chưa cập nhật")}</span>` : ""}
+        <span><strong>Mức độ ưu tiên</strong>${escapeHtml(taskPriorityLabels[normalizeTaskPriority(task.priority)])}</span>
+        ${!assigned ? `<span><strong>Định kỳ</strong>${escapeHtml(taskRecurrenceLabels[normalizeTaskRecurrence(task)] || "Không định kỳ")}${task.recurrenceStoppedAt ? ` · Đã dừng ${escapeHtml(formatDate(task.recurrenceStopDate) || formatDateTime(task.recurrenceStoppedAt))}` : ""}</span>` : ""}
+        <span><strong>Ngày tạo</strong>${escapeHtml(formatDateTime(task.createdAt) || "Chưa ghi nhận")}</span>
+        <span><strong>Người tạo</strong>${escapeHtml(taskRecordedCreatorName(task))}</span>
+        <span><strong>Ngày bắt đầu</strong>${escapeHtml(formatTaskStartDate(task) || "Chưa cập nhật")}</span>
+        <span><strong>Ngày hoàn thành</strong>${escapeHtml(formatTaskDeadline(task) || "Chưa cập nhật")}</span>
+        <span><strong>Đánh giá hoàn thành</strong>${taskCompletionReviewValueHtml(task)}</span>
+        <span><strong>Cập nhật gần nhất</strong>${escapeHtml(latestReport ? `${formatScore(latestReport.progress)}% · ${formatDateTime(latestReport.createdAt)}` : "Chưa có")}</span>
+      </div>
+    </section>
+    <section class="task-detail-section">
+      <h3>${assigned ? "Nội dung giao việc" : "Nội dung công việc"}</h3>
+      <p class="task-detail-note">${escapeHtml(task.note || "Chưa cập nhật.")}</p>
+    </section>
+    <section class="task-detail-section">
+      <h3>Theo dõi điều hành</h3>
+      <div class="task-detail-info-grid">
+        <span><strong>Mốc cập nhật tiếp theo</strong>${escapeHtml(formatTaskDeadline({ due: task.followUpDate }) || "Chưa đặt mốc")}</span>
+        <span><strong>Trạng thái trở ngại</strong>${escapeHtml(taskBlockerLabels[normalizeTaskBlockerStatus(task.blockerStatus)])}</span>
+        <span><strong>Công việc phụ thuộc</strong>${escapeHtml(taskDependencyNames(task).join("; ") || "Không có")}</span>
+      </div>
+      ${task.deadlineExtensionStatus ? `<div class="task-deadline-extension-detail is-${escapeHtml(task.deadlineExtensionStatus)}"><div class="task-deadline-extension-detail-head"><strong>${taskDeadlineExtensionPending(task) ? "Đang chờ duyệt gia hạn" : task.deadlineExtensionStatus === "approved" ? "Đã chấp nhận mốc hoàn thành mới" : "Đề nghị gia hạn chưa được chấp nhận"}</strong>${deadlineReviewButton}</div><span>Hạn hiện tại: ${escapeHtml(formatTaskDeadline(task) || "Chưa có")} · Mốc đề nghị: ${escapeHtml(formatDate(task.deadlineExtensionRequestedDue) || "Chưa có")}</span>${extensionReason ? `<span><b>Nội dung trở ngại / đề nghị hỗ trợ:</b> ${escapeHtml(extensionReason)}</span>` : ""}${!taskDeadlineExtensionPending(task) && task.deadlineExtensionReviewNote ? `<span>Ý kiến duyệt: ${escapeHtml(task.deadlineExtensionReviewNote)}</span>` : ""}</div>` : ""}
+      ${showBlockerNoteSeparately ? `<p class="task-detail-note">${escapeHtml(blockerNote)}</p>` : !task.deadlineExtensionStatus && !blockerNote ? `<p class="task-detail-note">Chưa có nội dung trở ngại hoặc đề nghị hỗ trợ.</p>` : ""}
+    </section>
+    ${assigned ? `
+      <section class="task-detail-section">
+        <h3>Phản hồi nhận việc</h3>
+        <div class="task-detail-info-grid">
+          <span><strong>Trạng thái phản hồi</strong>${escapeHtml(task.responseStatus || "Chưa phản hồi")}</span>
+          <span><strong>Thời điểm phản hồi</strong>${escapeHtml(formatDateTime(task.responseAt) || "Chưa cập nhật")}</span>
+        </div>
+        <p class="task-detail-note">${escapeHtml(task.responseNote || "Chưa có nội dung phản hồi.")}</p>
+      </section>
+    ` : ""}
+    <section class="task-detail-section">
+      <h3>Lịch sử báo cáo tiến độ</h3>
+      ${taskProgressReportListHtml(task) || `<p class="muted">Chưa có báo cáo tiến độ.</p>`}
+    </section>
+    <section class="task-detail-section">
+      <h3>Hồ sơ liên quan</h3>
+      ${attachmentList}
+    </section>
+    ${violations.length ? `<div class="task-violation">${escapeHtml(violations.join("; "))}</div>` : ""}
+  `;
+  byId("taskDetailDialog").dataset.taskId = task.id;
+  byId("taskDetailDialog").classList.remove("is-hidden");
+  byId("taskDetailDialog").setAttribute("aria-hidden", "false");
+  hydrateTaskAttachmentLinks(byId("taskDetailDialog"));
 }
 
 function closeTaskDetailDialog() {
-  taskSurfaceGeneration++;
   restoreTaskDetailInlineEditor({ reset: true });
   byId("taskDetailDialog").classList.add("is-hidden");
   byId("taskDetailDialog").setAttribute("aria-hidden", "true");
@@ -9485,9 +10212,64 @@ function formatFileSize(bytes) {
   return `${size} B`;
 }
 
+function renderTaskAttachmentSelection(files = byId("taskAttachments")?.files) {
+  const preview = byId("taskAttachmentSelection");
+  if (!preview) return;
+  const selected = Array.from(files || []);
+  preview.replaceChildren();
+  preview.classList.toggle("is-hidden", !selected.length);
+  if (!selected.length) return;
 
+  const title = document.createElement("strong");
+  title.textContent = selected.length === 1 ? "Tệp đã chọn" : `Đã chọn ${selected.length} tệp`;
+  const list = document.createElement("ul");
+  selected.forEach((file) => {
+    const item = document.createElement("li");
+    item.textContent = `${file.name || "Tệp không tên"} · ${formatFileSize(file.size)}`;
+    list.append(item);
+  });
+  preview.append(title, list);
+}
 
+function renderTaskAttachmentDraft() {
+  const list = byId("taskAttachmentList");
+  if (!taskAttachmentDraft.length) {
+    list.innerHTML = '<span class="muted">Chưa có hồ sơ đính kèm.</span>';
+    return;
+  }
+  list.innerHTML = taskAttachmentDraft
+    .map(
+      (file) => `
+        <div class="attachment-item">
+          ${taskAttachmentLinkHtml(file)}
+          <span class="muted">${escapeHtml(formatFileSize(file.size))}</span>
+          <button class="ghost" data-remove-task-attachment="${escapeHtml(file.id)}" type="button">Bỏ</button>
+        </div>
+      `,
+    )
+    .join("");
+  hydrateTaskAttachmentLinks(list);
+}
 
+function renderAssignmentTaskAttachmentDraft() {
+  const list = byId("assignmentTaskAttachmentList");
+  if (!assignmentAttachmentDraft.length) {
+    list.innerHTML = '<span class="muted">Chưa có hồ sơ đính kèm.</span>';
+    return;
+  }
+  list.innerHTML = assignmentAttachmentDraft
+    .map(
+      (file) => `
+        <div class="attachment-item">
+          ${taskAttachmentLinkHtml(file)}
+          <span class="muted">${escapeHtml(formatFileSize(file.size))}</span>
+          <button class="ghost" data-remove-assignment-attachment="${escapeHtml(file.id)}" type="button">Bỏ</button>
+        </div>
+      `,
+    )
+    .join("");
+  hydrateTaskAttachmentLinks(list);
+}
 
 function renderCriteriaInputs(existing = {}) {
   const person = personById(byId("evalPerson").value);
@@ -10218,8 +11000,8 @@ function renderKpiTaskDetailItem(task) {
         <span><strong>Người phối hợp:</strong> ${escapeHtml(collaboratorNames.length ? collaboratorNames.join(", ") : "Không chọn")}</span>
         <span><strong>Tên dự án:</strong> ${escapeHtml(projectNameForTask(task) || "Chưa cập nhật")}</span>
         <span><strong>Loại:</strong> ${escapeHtml(taskKindLabels[normalizeTaskKind(task)] || "Công việc")}</span>
-        <span><strong>Loại công việc:</strong> ${escapeHtml(taskWorkTypeLabels[normalizeTaskWorkType(task)])}</span>
-        <span><strong>Định kỳ:</strong> ${escapeHtml(taskRecurrenceLabels[normalizeTaskRecurrence(task)])}</span>
+        ${!isAssignedTask(task) ? `<span><strong>Loại công việc:</strong> ${escapeHtml(taskWorkTypeLabels[normalizeTaskWorkType(task)])}</span>` : ""}
+        ${!isAssignedTask(task) ? `<span><strong>Định kỳ:</strong> ${escapeHtml(taskRecurrenceLabels[normalizeTaskRecurrence(task)])}</span>` : ""}
         <span><strong>Danh mục KPI:</strong> ${escapeHtml(task.category || "Chưa phân loại")}</span>
         <span><strong>Ngày bắt đầu:</strong> ${escapeHtml(formatTaskStartDate(task) || "Chưa có")}</span>
         <span><strong>Ngày hoàn thành:</strong> ${escapeHtml(formatTaskDeadline(task) || "Chưa có")}</span>
@@ -10230,7 +11012,8 @@ function renderKpiTaskDetailItem(task) {
         <span><strong>Cập nhật gần nhất:</strong> ${escapeHtml(latestReport ? `${formatScore(latestReport.progress)}% - ${formatDateTime(latestReport.createdAt)}` : "Chưa có")}</span>
       </div>
       ${task.note ? `<p class="kpi-task-detail-note"><strong>Nội dung:</strong> ${escapeHtml(task.note)}</p>` : ""}
-      ${latestReport?.note ? `<p class="kpi-task-detail-note"><strong>Báo cáo gần nhất:</strong> ${escapeHtml(latestReport.note)}</p>` : ""}
+      ${task.responseNote ? `<p class="kpi-task-detail-note"><strong>Phản hồi/Báo cáo:</strong> ${escapeHtml(task.responseNote)}</p>` : ""}
+      ${latestReport?.note && latestReport.note !== task.responseNote ? `<p class="kpi-task-detail-note"><strong>Báo cáo gần nhất:</strong> ${escapeHtml(latestReport.note)}</p>` : ""}
       ${taskProgressReportListHtml(task)}
       ${violations.length ? `<div class="task-violation">${escapeHtml(violations.join("; "))}</div>` : ""}
     </article>
@@ -10697,30 +11480,6 @@ function renderGradeDistribution(periodEvaluations, eligiblePeople = state.peopl
 }
 
 function renderDepartmentEffectivenessChart(context = null) {
-  if (dashboardHasManagedTeamScope()) {
-    const people = dashboardPeopleForEvaluation().filter(isActivePerson);
-    const personIds = new Set(people.map((person) => person.id));
-    const evaluations = personalEvaluationsForDashboard(state.activePeriod, context)
-      .filter((evaluation) => personIds.has(evaluation.personId) && hasRecordedKpiResult(evaluation));
-    const score = averageScore(evaluations);
-    const title = byId("dashboardDepartmentEffectivenessTitle");
-    if (title) title.textContent = "Hiệu quả nhóm phụ trách";
-    byId("departmentChartSummary").textContent = people.length
-      ? `${evaluations.length}/${people.length} thành viên đã có kết quả KPI trong kỳ ${formatMonthPeriod(state.activePeriod)}.`
-      : "Chưa có nhân sự thuộc nhóm quản lý.";
-    byId("departmentSummary").innerHTML = `
-      <article class="department-donut-card dashboard-team-effectiveness-card">
-        <span class="department-donut-title">${escapeHtml(dashboardScopeLabel())}</span>
-        <span class="department-donut-chart" data-dashboard-department-donut data-department-progress="${clamp(score, 0, 100)}" style="--department-color: ${evaluations.length ? "#16805f" : "#94a3b8"}; --department-progress: ${clamp(score, 0, 100)}%;">
-          <span class="department-donut-center"><strong>${evaluations.length ? formatScore(score) : "-"}</strong><small>điểm TB</small></span>
-        </span>
-        <span class="department-donut-meta"><strong>${evaluations.length ? gradePersonal(score) : "Chưa chấm"}</strong><small>${people.length} thành viên</small></span>
-      </article>
-    `;
-    return;
-  }
-  const title = byId("dashboardDepartmentEffectivenessTitle");
-  if (title) title.textContent = "Hiệu quả theo phòng";
   const eligibleDepartments = visibleDepartmentsForDepartmentEvaluations();
   const items = eligibleDepartments.map((department, index) => {
     const people = state.people.filter((person) => person.departmentId === department.id);
@@ -10995,7 +11754,7 @@ function taskTimelineItems(task) {
   const collaboratorNames = taskCollaboratorNames(task);
   const status = getDueStatus(task);
   const collaboratorMeta = collaboratorNames.length ? ` · phối hợp ${collaboratorNames.join(", ")}` : "";
-  const regularMeta = ` · ${taskWorkMeta(task)}`;
+  const regularMeta = isAssignedTask(task) ? "" : ` · ${taskWorkMeta(task)}`;
   const projectName = projectNameForTask(task);
   const projectMeta = projectName ? ` · dự án ${projectName}` : "";
   const qualityMeta = taskHasQualityPercent(task) ? ` · chất lượng ${formatScore(taskQualityPercentValue(task))}%` : "";
@@ -11398,7 +12157,7 @@ function dailyWorkReportData(reportDate) {
   const date = dailyReportDateValue(reportDate);
   const visibleTaskById = new Map();
   state.tasks.forEach((task, index) => {
-    if (isRecurrenceStoppedTask(task) || !canViewTaskRecord(task) || !dashboardTaskMatchesAccountScope(task)) return;
+    if (isRecurrenceStoppedTask(task) || !canViewTaskRecord(task)) return;
     const key = String(task?.id || "").trim() || `task-row-${index}`;
     if (!visibleTaskById.has(key)) visibleTaskById.set(key, task);
   });
@@ -11624,7 +12383,7 @@ function weeklyWorkReportData(anchorDate) {
   const range = weeklyWorkReportDateRange(anchorDate);
   const visibleTaskById = new Map();
   state.tasks.forEach((task, index) => {
-    if (isRecurrenceStoppedTask(task) || !canViewTaskRecord(task) || !dashboardTaskMatchesAccountScope(task)) return;
+    if (isRecurrenceStoppedTask(task) || !canViewTaskRecord(task)) return;
     const key = String(task?.id || "").trim() || `task-row-${index}`;
     if (!visibleTaskById.has(key)) visibleTaskById.set(key, task);
   });
@@ -11998,7 +12757,6 @@ function dashboardTasksForPeriod(period = state.activePeriod) {
     .filter((task) => !isRecurrenceStoppedTask(task))
     .filter((task) => taskMatchesDisplayScope(task))
     .filter((task) => canViewTaskRecord(task))
-    .filter((task) => dashboardTaskMatchesAccountScope(task))
     .slice()
     .sort(compareTaskRecords);
 }
@@ -12009,7 +12767,6 @@ function dashboardDepartmentTasks(departmentId) {
     .filter((task) => taskHasParticipantInDepartment(task, departmentId))
     .filter((task) => taskMatchesDisplayScope(task))
     .filter((task) => canViewTaskRecord(task))
-    .filter((task) => dashboardTaskMatchesAccountScope(task))
     .slice()
     .sort(compareTaskRecords);
 }
@@ -12033,10 +12790,9 @@ function openDashboardPeriodTaskDetail(kind) {
   if (!canAccessView("tasks")) return;
   const completed = kind === "completed";
   const tasks = completed ? dashboardApprovedTasksForPeriod() : dashboardTasksForPeriod();
-  const scopeLabel = dashboardScopeLabel();
   openTaskStatusDetailDialog("", {
     tasks,
-    title: completed ? `Công việc hoàn thành đạt - ${scopeLabel}` : `Tổng số công việc - ${scopeLabel}`,
+    title: completed ? "Công việc toàn Ban đã hoàn thành" : "Tổng số công việc",
     subtitle: completed
       ? `Công việc đã Hoàn thành và được đánh giá Đạt trong phạm vi ${taskDisplayScopeLabel()}.`
       : `Toàn bộ công việc trong phạm vi ${taskDisplayScopeLabel()}.`,
@@ -12047,55 +12803,14 @@ function openDashboardPeriodTaskDetail(kind) {
   });
 }
 
-function dashboardHasManagedTeamScope() {
-  return isSectionHead() && !canViewSystemContent() && !hasDepartmentManagementAccess();
-}
-
-function dashboardScopePeople() {
-  if (canViewSystemContent()) return state.people;
+function dashboardPeopleForEvaluation() {
+  if (canViewSystemContent()) return state.people.filter(isKpiEligiblePerson);
   if (hasDepartmentManagementAccess()) {
     const departmentId = currentDepartmentId();
-    return state.people.filter((person) => person.departmentId === departmentId);
+    return state.people.filter((person) => person.departmentId === departmentId && isKpiEligiblePerson(person));
   }
   const person = currentPerson();
-  if (!person) return [];
-  if (!dashboardHasManagedTeamScope()) return [person];
-  const peopleById = new Map([[person.id, person]]);
-  managedTeamMembers(person.id).forEach((member) => peopleById.set(member.id, member));
-  return [...peopleById.values()];
-}
-
-function dashboardPeopleForEvaluation() {
-  return dashboardScopePeople().filter(isKpiEligiblePerson);
-}
-
-function dashboardPersonIsInScope(personId) {
-  if (!dashboardHasManagedTeamScope()) return true;
-  const id = String(personId || "").trim();
-  return !!id && dashboardScopePeople().some((person) => person.id === id);
-}
-
-function dashboardTaskMatchesAccountScope(task) {
-  if (!dashboardHasManagedTeamScope()) return true;
-  return taskParticipantIds(task).some((personId) => dashboardPersonIsInScope(personId));
-}
-
-function dashboardScopeLabel() {
-  if (canViewSystemContent()) return "Toàn Ban";
-  if (hasDepartmentManagementAccess()) return departmentById(currentDepartmentId())?.name || "Phòng đang quản lý";
-  if (dashboardHasManagedTeamScope()) return `Nhóm ${currentPerson()?.name || "đang quản lý"}`;
-  return currentPerson()?.name || "Cá nhân";
-}
-
-function dashboardScopeDescription() {
-  if (dashboardHasManagedTeamScope()) {
-    const leader = currentPerson();
-    const memberCount = leader ? managedTeamMembers(leader.id).filter(isActivePerson).length : 0;
-    return `Số liệu của Trưởng nhóm và ${memberCount} nhân sự trực thuộc.`;
-  }
-  if (canViewSystemContent()) return "Số liệu trong phạm vi toàn Ban.";
-  if (hasDepartmentManagementAccess()) return `Số liệu của ${departmentById(currentDepartmentId())?.name || "phòng đang quản lý"}.`;
-  return "Số liệu cá nhân trong phạm vi tài khoản được phép xem.";
+  return isKpiEligiblePerson(person) ? [person] : [];
 }
 
 function dashboardKpiSummaryRows(period = state.activePeriod) {
@@ -12220,13 +12935,10 @@ function openDashboardDepartmentTaskDetail(departmentId) {
   const row = dashboardDepartmentSituationRows(state.activePeriod).find((item) => item.department.id === departmentId);
   if (!row) return;
   const tasks = dashboardDepartmentTasks(departmentId);
-  const teamScope = dashboardHasManagedTeamScope();
   openTaskStatusDetailDialog("", {
     tasks,
-    title: teamScope ? `Tình hình ${dashboardScopeLabel()}` : `Tình hình ${row.department.name}`,
-    subtitle: teamScope
-      ? `Công việc của Trưởng nhóm và nhân sự trực thuộc trong phạm vi ${taskDisplayScopeLabel()}.`
-      : `Công việc của phòng trong phạm vi ${taskDisplayScopeLabel()}.`,
+    title: `Tình hình ${row.department.name}`,
+    subtitle: `Công việc của phòng trong phạm vi ${taskDisplayScopeLabel()}.`,
     contextHtml: [
       `<span><strong>${row.total}</strong> tổng công việc</span>`,
       `<span><strong>${row.approved}</strong> hoàn thành Đạt</span>`,
@@ -12240,29 +12952,22 @@ function renderDashboardDepartmentStatus(period = state.activePeriod) {
   const container = byId("dashboardDepartmentStatus");
   if (!container) return;
   const rows = dashboardDepartmentSituationRows(period);
-  const teamScope = dashboardHasManagedTeamScope();
-  const title = byId("dashboardDepartmentStatusTitle");
-  if (title) title.textContent = teamScope ? "Tình hình nhóm phụ trách" : "Tình hình các phòng";
   container.classList.toggle("empty-state", !rows.length);
   container.innerHTML = rows.length
     ? rows.map((row) => `
-        <button class="dashboard-department-status-row dashboard-link" data-dashboard-department-task-detail="${escapeHtml(row.department.id)}" type="button" aria-label="Xem chi tiết công việc ${escapeHtml(teamScope ? dashboardScopeLabel() : row.department.name)}">
-          <strong>${escapeHtml(teamScope ? dashboardScopeLabel() : row.department.name)}</strong>
+        <button class="dashboard-department-status-row dashboard-link" data-dashboard-department-task-detail="${escapeHtml(row.department.id)}" type="button" aria-label="Xem chi tiết công việc ${escapeHtml(row.department.name)}">
+          <strong>${escapeHtml(row.department.name)}</strong>
           <span>${row.total} việc</span>
           <span class="is-success">${row.approved} đạt</span>
           <span class="is-warning">${row.pending} chờ duyệt</span>
           <span class="is-danger">${row.overdue} quá hạn</span>
         </button>
       `).join("")
-    : teamScope ? "Chưa có dữ liệu nhóm phụ trách để thống kê." : "Chưa có phòng áp dụng KPI để thống kê.";
+    : "Chưa có phòng áp dụng KPI để thống kê.";
 }
 
 function dashboardOperationalTasks() {
-  return state.tasks.filter((task) => !isRecurrenceStoppedTask(task)
-    && personById(taskParticipantPersonId(task.ownerId))
-    && taskMatchesDisplayScope(task)
-    && canViewTaskRecord(task)
-    && dashboardTaskMatchesAccountScope(task));
+  return state.tasks.filter((task) => !isRecurrenceStoppedTask(task) && personById(task.ownerId) && taskMatchesDisplayScope(task) && canViewTaskRecord(task));
 }
 
 function dashboardOperationRows(visibleTasks = dashboardOperationalTasks(), today = new Date()) {
@@ -12352,7 +13057,6 @@ function dashboardWorkloadProjectName(task) {
 
 function dashboardWorkloadDepartmentOptions(tasks) {
   const people = uniquePersonIds(tasks.flatMap(taskParticipantIds))
-    .filter((personId) => dashboardPersonIsInScope(personId))
     .map(personById)
     .filter(Boolean);
   return dashboardDepartmentFilterOptions(people);
@@ -12390,8 +13094,7 @@ function dashboardWorkloadProjectRows(tasks = dashboardTasksForPeriod(), now = n
       const dailyTasks = todayTasks.filter((task) => allIds.has(task.id));
       const weeklyTasks = weekTasks.filter((task) => allIds.has(task.id));
       const selectedTasks = dashboardWorkloadPeriod === "week" ? weeklyTasks : dailyTasks;
-      const participantIds = uniquePersonIds(row.tasks.flatMap(taskParticipantIds))
-        .filter((personId) => dashboardPersonIsInScope(personId));
+      const participantIds = uniquePersonIds(row.tasks.flatMap(taskParticipantIds));
       const departmentNames = [...new Set(participantIds.map((personId) => departmentById(personById(personId)?.departmentId)?.name).filter(Boolean))];
       return {
         ...row,
@@ -12416,7 +13119,6 @@ function dashboardWorkloadPeopleRows(tasks = dashboardTasksForPeriod(), now = ne
   const rows = new Map();
   scopedTasks.forEach((task) => {
     taskParticipantIds(task).forEach((personId) => {
-      if (!dashboardPersonIsInScope(personId)) return;
       const person = personById(personId);
       if (!person) return;
       const row = rows.get(personId) || { person, tasks: [] };
@@ -12640,7 +13342,6 @@ function dashboardAnalyticsWorkloadRows(tasks) {
   tasks.forEach((task) => {
     if (taskCompletionIsApproved(task)) return;
     taskParticipantIds(task).forEach((personId) => {
-      if (!dashboardPersonIsInScope(personId)) return;
       const person = personById(personId);
       if (!person) return;
       const row = rowsByPerson.get(personId) || { person, total: 0, active: 0, pending: 0, overdue: 0, blocked: 0 };
@@ -12729,7 +13430,6 @@ function dashboardAnalyticsHeatmapRows(tasks, departmentRows = dashboardAnalytic
     row.tasks.forEach((task) => {
       if (!dashboardAnalyticsOpenTask(task) && !taskCompletionNeedsReview(task)) return;
       taskParticipantIds(task).forEach((personId) => {
-        if (!dashboardPersonIsInScope(personId)) return;
         const person = personById(personId);
         if (person?.departmentId !== row.department.id) return;
         const group = dashboardAnalyticsRoleGroup(person);
@@ -12828,9 +13528,7 @@ function renderDashboardAnalyticsPeople(tasks, kpiContext) {
   const workloadRows = dashboardAnalyticsWorkloadRows(scopedTasks);
   const workloadChart = byId("dashboardPersonLoadChart");
   const workloadNote = byId("dashboardPersonLoadNote");
-  if (workloadNote) workloadNote.textContent = dashboardHasManagedTeamScope()
-    ? dashboardScopeLabel()
-    : selectedDepartment ? selectedDepartment.name : dashboardScopeLabel();
+  if (workloadNote) workloadNote.textContent = selectedDepartment ? selectedDepartment.name : "Toàn Ban";
   if (workloadChart) {
     if (!workloadRows.length) {
       workloadChart.classList.add("empty-state");
@@ -12932,7 +13630,6 @@ function dashboardAnalyticsProjectRows(tasks, departmentId = "") {
       const approvedTasks = row.tasks.filter(taskCompletionIsApproved);
       const onTime = approvedTasks.filter((task) => !taskIsLateCompletion(task)).length;
       const people = uniquePersonIds(row.tasks.flatMap(taskParticipantIds))
-        .filter((personId) => dashboardPersonIsInScope(personId))
         .filter((personId) => !departmentId || personById(personId)?.departmentId === departmentId);
       const pending = row.tasks.filter(taskCompletionNeedsReview).length;
       const overdue = row.tasks.filter((task) => getDueStatus(task) === "Quá hạn").length;
@@ -12989,9 +13686,7 @@ function renderDashboardAnalyticsProjects(tasks) {
   const selectedDepartmentId = departmentById(dashboardWorkloadDepartmentFilter)?.id || "";
   const selectedDepartment = selectedDepartmentId ? departmentById(selectedDepartmentId) : null;
   const rows = dashboardAnalyticsProjectRows(tasks, selectedDepartmentId);
-  const contextLabel = dashboardHasManagedTeamScope()
-    ? dashboardScopeLabel()
-    : selectedDepartment ? selectedDepartment.name : dashboardScopeLabel();
+  const contextLabel = selectedDepartment ? selectedDepartment.name : "Toàn Ban";
   const healthNote = byId("dashboardProjectHealthNote");
   if (healthNote) healthNote.textContent = contextLabel;
 
@@ -13284,8 +13979,6 @@ function renderDashboard(options = {}) {
   const monthlyReportAction = byId("exportMonthlyWorkReportPdf")?.closest(".dashboard-monthly-report-action");
   if (monthlyReportPeriod) monthlyReportPeriod.textContent = `Kỳ ${formatMonthPeriod(dashboardPeriod)}`;
   if (monthlyReportAction) monthlyReportAction.classList.toggle("is-hidden", !canViewMonthlyWorkReport());
-  const dashboardScopeNote = byId("dashboardScopeNote");
-  if (dashboardScopeNote) dashboardScopeNote.textContent = dashboardScopeDescription();
   syncTaskDisplayScopeControls();
   const kpiContext = cachedDashboardKpiContext(state.activePeriod);
   const visiblePeople = dashboardPeopleForEvaluation().filter(isActivePerson);
@@ -13344,12 +14037,10 @@ function renderDashboard(options = {}) {
   periodEvaluations
     .filter((item) => kpiResultScore(item) < 70)
     .forEach((item) => alerts.push({ text: `KPI dưới 70: ${personById(item.personId)?.name || "nhân sự đã xóa"} - ${formatScore(kpiResultScore(item))}`, personId: item.personId }));
-  if (!dashboardHasManagedTeamScope()) {
-    visibleDepartmentsForDepartmentEvaluations()
-      .map((department) => kpiContext.departmentEvaluationsById.get(department.id))
-      .filter((item) => hasRecordedKpiResult(item) && kpiResultScore(item) < 65)
-      .forEach((item) => alerts.push({ text: `KPI phòng dưới mức khá: ${departmentById(item.departmentId)?.name || "phòng đã xóa"} - ${formatScore(kpiResultScore(item))}`, departmentId: item.departmentId }));
-  }
+  visibleDepartmentsForDepartmentEvaluations()
+    .map((department) => kpiContext.departmentEvaluationsById.get(department.id))
+    .filter((item) => hasRecordedKpiResult(item) && kpiResultScore(item) < 65)
+    .forEach((item) => alerts.push({ text: `KPI phòng dưới mức khá: ${departmentById(item.departmentId)?.name || "phòng đã xóa"} - ${formatScore(kpiResultScore(item))}`, departmentId: item.departmentId }));
   alerts.sort((left, right) => (left.priority || 9) - (right.priority || 9));
   byId("alertList").classList.toggle("empty-state", !alerts.length);
   byId("alertList").innerHTML = alerts.length
@@ -15711,7 +16402,7 @@ function fieldLabelTextNode(label) {
 
 function customizableTextNode(element) {
   if (element.matches("label")) return fieldLabelTextNode(element);
-  if (element.matches(".nav-item, .block, .score-panel, .metrics article, .dashboard-card-column, .dashboard-card-column > section, .task-kind-head, .task-column, .criteria-item, .behavior-item, .score-result > div, .archive-stat, .bulletin-card, .archive-card, .module-toggle-card, .task-collaborator-field")) {
+  if (element.matches(".nav-item, .block, .score-panel, .metrics article, .dashboard-card-column, .dashboard-card-column > section, .task-kind-head, .task-inbox-panel, .task-column, .criteria-item, .behavior-item, .score-result > div, .archive-stat, .bulletin-card, .archive-card, .module-toggle-card, .task-collaborator-field")) {
     const heading = element.querySelector(":scope > h2, :scope > h3, :scope h3, :scope h4, :scope strong, :scope span");
     if (heading) return customizableTextNode(heading);
   }
@@ -15775,6 +16466,7 @@ function customizationHandleEligible(element) {
       ".metrics article",
       ".dashboard-card-column",
       ".dashboard-card-column > section",
+      ".task-inbox-panel",
       ".task-kind-head",
       ".task-column",
       ".criteria-item",
@@ -15860,6 +16552,7 @@ function customizationDropContainerSelector() {
     ".view.is-active .metrics",
     ".view.is-active .dashboard-card-columns",
     ".view.is-active .dashboard-card-column",
+    ".view.is-active .task-inbox-panel",
     ".view.is-active .task-board",
     ".view.is-active .task-columns",
     ".view.is-active .bulletin-list",
@@ -16047,6 +16740,7 @@ function customizableElements() {
     ".view.is-active .metrics article",
     ".view.is-active .dashboard-card-column",
     ".view.is-active .dashboard-card-column > section",
+    ".view.is-active .task-inbox-panel",
     ".view.is-active .task-kind-head",
     ".view.is-active .task-column",
     ".view.is-active .criteria-item",
@@ -16071,6 +16765,8 @@ function customizableElements() {
     ".view.is-active .filter-note span",
     ".view.is-active .score-result span",
     ".view.is-active .metrics span",
+    ".view.is-active .task-inbox-button strong",
+    ".view.is-active .task-inbox-button small",
     ".view.is-active .chart-heading h3",
     ".view.is-active .task-column-head span",
     ".view.is-active .task-column-head strong",
@@ -16229,6 +16925,7 @@ function renderKpiFormulaCustomizers() {
 function popupCustomizationKey(card) {
   if (card.classList.contains("bulletin-detail-modal")) return "bulletin-detail";
   if (card.classList.contains("archive-detail-modal")) return "archive-detail";
+  if (card.classList.contains("task-inbox-modal")) return "task-inbox";
   if (card.classList.contains("task-detail-modal")) return "task-detail";
   if (card.classList.contains("task-status-detail-modal")) return "task-status-detail";
   if (card.classList.contains("kpi-task-detail-modal")) return "kpi-task-detail";
@@ -16951,7 +17648,7 @@ function saveNotificationAcknowledgement(item, updates) {
   if (!accountId || !item || item.localOnly) return false;
   const timestamp = new Date().toISOString();
   if (item.derived) {
-    const acknowledgementId = `notification-ack:${encodeURIComponent(accountId)}:${encodeURIComponent(item.id)}`;
+    const acknowledgementId = `notification-ack:${item.id}`;
     const nextAcknowledgement = {
       id: acknowledgementId,
       notificationType: "acknowledgement",
@@ -17391,15 +18088,13 @@ function applyAccessControls() {
   byId("openPersonForm").classList.toggle("is-hidden", !canManagePeople);
   if (!canManagePeople) closePersonFormDialog();
   byId("openDepartmentEvaluationFromPersonal").classList.toggle("is-hidden", !canAccessView("department-evaluations"));
-  byId("openPublicInvestmentAppraisalForm")?.classList.toggle("is-hidden", !canCreatePublicInvestmentAppraisal());
   updateAccountFormAccess();
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("is-hidden", !canAccessView(button.dataset.view));
   });
-  const accountChanged = accessControlAccountId !== account.id;
-  if (accountChanged) activePublicInvestmentWorkspace = storedPublicInvestmentWorkspace();
   const currentView = activeViewId();
   const savedView = localStorage.getItem(activeViewStorageKey());
+  const accountChanged = accessControlAccountId !== account.id;
   const targetView =
     !canAccessView(currentView) || accountChanged
       ? savedView && canAccessView(savedView)
@@ -17414,15 +18109,10 @@ function applyAccessControls() {
 
 function setActiveView(viewId, { persist = true } = {}) {
   if (!viewId) return;
-  const route = publicInvestmentRoute(viewId);
-  viewId = route.viewId;
   if (persist) localStorage.setItem(activeViewStorageKey(), viewId);
 
   document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("is-active", item.dataset.view === viewId));
   document.querySelectorAll(".view").forEach((item) => item.classList.toggle("is-active", item.id === viewId));
-  if (viewId === PUBLIC_INVESTMENT_HUB_VIEW) {
-    setPublicInvestmentWorkspace(route.workspace || activePublicInvestmentWorkspace, { persist: true, render: false });
-  }
   syncMobileNavigationAccess(viewId);
 }
 
@@ -17439,18 +18129,11 @@ function renderActiveView(viewId = activeViewId(), { animateDashboard = false } 
     renderDepartmentAndRoleOptions();
     renderPeopleTable();
   } else if (viewId === "tasks") {
-      const canManage = canManageProjectCatalog();
-      byId("taskProjectCatalogPanel").classList.toggle("is-hidden", !canViewProjectCatalog());
-      byId("openTaskProjectCatalog").textContent = canManage ? "Quản lý dự án" : "Danh mục dự án";
-      if (!byId("taskProjectCatalogDialog").classList.contains("is-hidden")) renderTaskProjectCatalog();
-      const form = window.QldaFeatures?.get("tasks-form");
-      if (form) { form.renderTaskPersonOptions(); form.updateTaskFormLock(); }
+    renderTaskProjectCatalog();
+    renderPersonOptions();
+    updateTaskFormLock();
     renderGpmbWorkflows();
     renderTaskBoard({ applyCustomization: false });
-  } else if (viewId === "public-investment-projects") {
-    setPublicInvestmentWorkspace(activePublicInvestmentWorkspace, { persist: false, render: false });
-    if (activePublicInvestmentWorkspace === "appraisal") renderPublicInvestmentAppraisals();
-    else window.PublicInvestmentProjects?.render?.();
   } else if (viewId === "calendar") {
     renderCalendarView();
   } else if (viewId === "department-evaluations") {
@@ -17498,16 +18181,13 @@ function scheduleActiveViewRender(viewId, { animateDashboard = false } = {}) {
 }
 
 function switchView(viewId) {
-  const route = publicInvestmentRoute(viewId);
-  if (!canAccessView(route.viewId)) return;
-  viewId = route.viewId;
+  if (!canAccessView(viewId)) return;
   const currentView = activeViewId();
   if (currentView === viewId) {
-    if (viewId === PUBLIC_INVESTMENT_HUB_VIEW) setPublicInvestmentWorkspace(route.workspace || activePublicInvestmentWorkspace);
     syncMobileNavigationAccess(viewId);
     return;
   }
-  setActiveView(route.workspace === "appraisal" ? PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW : viewId);
+  setActiveView(viewId);
   scheduleActiveViewRender(viewId, { animateDashboard: viewId === "dashboard" });
 }
 
@@ -17761,449 +18441,6 @@ function gpmbWorkflowTodayIso() {
 
 function canManageGpmbWorkflows() {
   return moduleIsAvailableToAccount("tasks") && (isAdmin() || isDirector() || hasDepartmentTaskAccess());
-}
-
-let publicInvestmentAppraisalOpinionDrafts = [];
-
-function publicInvestmentAppraisalOnlineSyncSupported() {
-  if (isOfflineFileRuntime() || ["localhost", "127.0.0.1"].includes(window.location.hostname)) return true;
-  return usingSupabaseSync() && deploymentVersionAtLeast(sharedSync.deploymentVersion, PUBLIC_INVESTMENT_APPRAISAL_DEPLOYMENT_VERSION);
-}
-
-function publicInvestmentAppraisalPersonId(account = currentAccount()) {
-  return String(account?.personId || currentPerson()?.id || "");
-}
-
-function canCreatePublicInvestmentAppraisal(account = currentAccount()) {
-  if (!account || !moduleIsAvailableToAccount(PUBLIC_INVESTMENT_HUB_VIEW, account)) return false;
-  return ["admin", "director", "manager", "deputy_manager", "section_head"].includes(account.role);
-}
-
-function canViewPublicInvestmentAppraisal(record, account = currentAccount()) {
-  if (!account || !record || !moduleIsAvailableToAccount(PUBLIC_INVESTMENT_HUB_VIEW, account)) return false;
-  if (["admin", "director"].includes(account.role)) return true;
-  const personId = publicInvestmentAppraisalPersonId(account);
-  const assigned = String(record.leadAppraiserId || "") === personId || (record.assigneeIds || []).includes(personId);
-  if (assigned) return true;
-  return ["manager", "deputy_manager", "section_head"].includes(account.role)
-    && String(record.departmentId || "") === String(account.departmentId || currentDepartmentId() || "");
-}
-
-function canEditPublicInvestmentAppraisal(record, account = currentAccount()) {
-  if (!canViewPublicInvestmentAppraisal(record, account)) return false;
-  if (["admin", "director", "manager", "deputy_manager", "section_head"].includes(account.role)) return true;
-  return String(record.leadAppraiserId || "") === publicInvestmentAppraisalPersonId(account)
-    || (record.assigneeIds || []).includes(publicInvestmentAppraisalPersonId(account));
-}
-
-function canConcludePublicInvestmentAppraisal(record, account = currentAccount()) {
-  if (!account || !record) return false;
-  if (["admin", "director"].includes(account.role)) return true;
-  return ["manager", "deputy_manager"].includes(account.role)
-    && String(record.departmentId || "") === String(account.departmentId || currentDepartmentId() || "");
-}
-
-function canDeletePublicInvestmentAppraisal(record) {
-  return Boolean(record && isAdmin());
-}
-
-function publicInvestmentAppraisalById(id) {
-  return (state.publicInvestmentAppraisals || []).find((item) => item.id === String(id || "")) || null;
-}
-
-function publicInvestmentAppraisalStatusLabel(status) {
-  return {
-    draft: "Đang chuẩn bị",
-    reviewing: "Đang thẩm định",
-    supplement: "Chờ bổ sung",
-    completed: "Đã kết luận",
-    rejected: "Không đạt",
-  }[status] || "Đang chuẩn bị";
-}
-
-function publicInvestmentAppraisalStageLabel(stage) {
-  return {
-    "investment-policy": "Chủ trương đầu tư",
-    "investment-decision": "Quyết định đầu tư",
-    adjustment: "Điều chỉnh dự án",
-  }[stage] || "Quyết định đầu tư";
-}
-
-function publicInvestmentAppraisalCheckLabel(status) {
-  return {
-    pending: "Chưa đánh giá",
-    pass: "Đạt",
-    supplement: "Cần bổ sung",
-    fail: "Không đạt",
-    na: "Không áp dụng",
-  }[status] || "Chưa đánh giá";
-}
-
-function publicInvestmentAppraisalProgress(record) {
-  const checklist = normalizePublicInvestmentAppraisalChecklist(record?.checklist);
-  const applicable = checklist.filter((item) => item.status !== "na");
-  const reviewed = applicable.filter((item) => item.status !== "pending").length;
-  return applicable.length ? Math.round(reviewed / applicable.length * 100) : 100;
-}
-
-function visiblePublicInvestmentAppraisals() {
-  return (state.publicInvestmentAppraisals || []).filter((record) => canViewPublicInvestmentAppraisal(record));
-}
-
-function renderPublicInvestmentAppraisalMetrics(records = visiblePublicInvestmentAppraisals()) {
-  const today = gpmbWorkflowTodayIso();
-  const counts = {
-    total: records.length,
-    reviewing: records.filter((item) => ["draft", "reviewing"].includes(item.status)).length,
-    supplement: records.filter((item) => item.status === "supplement").length,
-    overdue: records.filter((item) => item.dueDate && item.dueDate < today && !["completed", "rejected"].includes(item.status)).length,
-  };
-  const container = byId("publicInvestmentAppraisalMetrics");
-  if (!container) return;
-  container.innerHTML = [
-    ["Tổng hồ sơ", counts.total, "Trong phạm vi tài khoản"],
-    ["Đang xử lý", counts.reviewing, "Chuẩn bị hoặc đang thẩm định"],
-    ["Chờ bổ sung", counts.supplement, "Cần hoàn thiện hồ sơ"],
-    ["Quá thời hạn", counts.overdue, "Chưa có kết luận"],
-  ].map(([label, value, note]) => `<article class="appraisal-metric"><span>${escapeHtml(label)}</span><strong>${value}</strong><small>${escapeHtml(note)}</small></article>`).join("");
-}
-
-function renderPublicInvestmentAppraisals() {
-  const search = normalizeSearchText(byId("publicInvestmentAppraisalSearch")?.value || "");
-  const stage = byId("publicInvestmentAppraisalStageFilter")?.value || "";
-  const status = byId("publicInvestmentAppraisalStatusFilter")?.value || "";
-  const allRecords = visiblePublicInvestmentAppraisals();
-  const records = allRecords.filter((record) => {
-    if (stage && record.stage !== stage) return false;
-    if (status && record.status !== status) return false;
-    if (!search) return true;
-    return normalizeSearchText([record.code, record.title, record.projectName, record.sector, record.authority].join(" ")).includes(search);
-  }).sort((left, right) => String(right.updatedAt || right.createdAt || "").localeCompare(String(left.updatedAt || left.createdAt || "")));
-  renderPublicInvestmentAppraisalMetrics(allRecords);
-  const container = byId("publicInvestmentAppraisalList");
-  if (!container) return;
-  if (!records.length) {
-    container.innerHTML = `<div class="empty-state">${allRecords.length ? "Không có hồ sơ phù hợp bộ lọc." : "Chưa có hồ sơ thẩm định trong phạm vi tài khoản."}</div>`;
-    return;
-  }
-  container.innerHTML = records.slice(0, 150).map((record) => {
-    const progress = publicInvestmentAppraisalProgress(record);
-    const lead = personById(record.leadAppraiserId)?.name || "Chưa phân công";
-    const overdue = record.dueDate && record.dueDate < gpmbWorkflowTodayIso() && !["completed", "rejected"].includes(record.status);
-    return `<article class="appraisal-record">
-      <div class="appraisal-record-main">
-        <div class="appraisal-record-kicker"><strong>${escapeHtml(record.code)}</strong><span class="appraisal-status" data-status="${escapeHtml(record.status)}">${escapeHtml(publicInvestmentAppraisalStatusLabel(record.status))}</span>${overdue ? '<span class="appraisal-status" data-status="rejected">Quá thời hạn</span>' : ""}</div>
-        <h3>${escapeHtml(record.title)}</h3>
-        <div class="appraisal-record-meta"><span>Dự án: ${escapeHtml(record.projectName)}</span><span>${escapeHtml(publicInvestmentAppraisalStageLabel(record.stage))}</span><span>Nhóm ${escapeHtml(record.projectGroup)}</span></div>
-        <div class="appraisal-record-progress"><span>Chủ trì: ${escapeHtml(lead)}</span><span>Hạn: ${formatDate(record.dueDate) || "Chưa đặt"}</span><span>Checklist: ${progress}%</span></div>
-        <div class="appraisal-progress-bar" aria-label="Tiến độ checklist ${progress}%"><span style="width:${progress}%"></span></div>
-      </div>
-      <div class="appraisal-record-actions">
-        <button class="ghost" type="button" data-appraisal-print="${escapeHtml(record.id)}">Báo cáo</button>
-        <button type="button" data-appraisal-open="${escapeHtml(record.id)}">${canEditPublicInvestmentAppraisal(record) ? "Cập nhật" : "Xem"}</button>
-        ${canDeletePublicInvestmentAppraisal(record) ? `<button class="danger ghost" type="button" data-appraisal-delete="${escapeHtml(record.id)}">Xóa</button>` : ""}
-      </div>
-    </article>`;
-  }).join("");
-}
-
-function publicInvestmentAppraisalSelectOptions(record = null) {
-  const projectSelect = byId("publicInvestmentAppraisalProjectId");
-  projectSelect.innerHTML = '<option value="">Chọn dự án</option>' + (state.projectCatalog || [])
-    .slice().sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi"))
-    .map((project) => `<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}</option>`).join("");
-  const people = (state.people || []).filter(isActivePerson).slice().sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "vi"));
-  const personOptions = people.map((person) => `<option value="${escapeHtml(person.id)}">${escapeHtml(person.name)}${person.departmentId ? ` · ${escapeHtml(departmentById(person.departmentId)?.name || "")}` : ""}</option>`).join("");
-  byId("publicInvestmentAppraisalLeadId").innerHTML = '<option value="">Chọn người chủ trì</option>' + personOptions;
-  byId("publicInvestmentAppraisalAssigneeIds").innerHTML = personOptions;
-  byId("publicInvestmentAppraisalOpinionPerson").innerHTML = '<option value="">Chọn người xử lý (tùy chọn)</option>' + personOptions;
-  byId("publicInvestmentAppraisalArchiveIds").innerHTML = (state.archiveRecords || [])
-    .slice().sort((a, b) => String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || "")))
-    .slice(0, 300)
-    .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.title || item.name || item.code || "Hồ sơ lưu trữ")}</option>`).join("");
-  renderPublicInvestmentAppraisalTaskOptions(record?.projectId || "", record?.taskId || "");
-}
-
-function renderPublicInvestmentAppraisalTaskOptions(projectId = "", selectedId = "") {
-  const select = byId("publicInvestmentAppraisalTaskId");
-  if (!select) return;
-  const options = (state.tasks || [])
-    .filter((task) => !projectId || String(task.projectId || "") === String(projectId))
-    .slice().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
-    .slice(0, 300);
-  select.innerHTML = '<option value="">Không liên kết công việc</option>' + options.map((task) => `<option value="${escapeHtml(task.id)}">${escapeHtml(task.title || "Công việc")}</option>`).join("");
-  select.value = options.some((task) => task.id === selectedId) ? selectedId : "";
-}
-
-function setPublicInvestmentAppraisalMultipleSelection(selectId, values = []) {
-  const selected = new Set(values || []);
-  Array.from(byId(selectId)?.options || []).forEach((option) => { option.selected = selected.has(option.value); });
-}
-
-function publicInvestmentAppraisalMultipleSelection(selectId) {
-  return Array.from(byId(selectId)?.selectedOptions || []).map((option) => option.value).filter(Boolean);
-}
-
-function renderPublicInvestmentAppraisalChecklist(checklist = []) {
-  const values = new Map(normalizePublicInvestmentAppraisalChecklist(checklist).map((item) => [item.id, item]));
-  const groups = new Map();
-  PUBLIC_INVESTMENT_APPRAISAL_CHECKLIST.forEach((template) => {
-    if (!groups.has(template.group)) groups.set(template.group, []);
-    groups.get(template.group).push(template);
-  });
-  byId("publicInvestmentAppraisalChecklist").innerHTML = [...groups.entries()].map(([group, items]) => `<section class="appraisal-checklist-group"><h4>${escapeHtml(group)}</h4>${items.map((template) => {
-    const value = values.get(template.id) || { status: "pending", note: "" };
-    return `<div class="appraisal-checklist-row" data-appraisal-check="${escapeHtml(template.id)}">
-      <div class="appraisal-checklist-title"><strong>${escapeHtml(template.title)}</strong><small>${escapeHtml(template.basis)}</small></div>
-      <select aria-label="Kết quả ${escapeHtml(template.title)}">${PUBLIC_INVESTMENT_APPRAISAL_CHECK_VALUES.map((status) => `<option value="${status}"${status === value.status ? " selected" : ""}>${escapeHtml(publicInvestmentAppraisalCheckLabel(status))}</option>`).join("")}</select>
-      <input value="${escapeHtml(value.note)}" maxlength="3000" placeholder="Căn cứ, nội dung cần bổ sung..." aria-label="Ghi chú ${escapeHtml(template.title)}">
-    </div>`;
-  }).join("")}</section>`).join("");
-}
-
-function readPublicInvestmentAppraisalChecklist() {
-  return Array.from(byId("publicInvestmentAppraisalChecklist")?.querySelectorAll("[data-appraisal-check]") || []).map((row) => ({
-    id: row.dataset.appraisalCheck,
-    status: row.querySelector("select")?.value || "pending",
-    note: row.querySelector("input")?.value || "",
-  }));
-}
-
-function collectPublicInvestmentAppraisalOpinionDrafts() {
-  publicInvestmentAppraisalOpinionDrafts = Array.from(byId("publicInvestmentAppraisalOpinionList")?.querySelectorAll("[data-appraisal-opinion]") || []).map((row) => {
-    const previous = publicInvestmentAppraisalOpinionDrafts.find((item) => item.id === row.dataset.appraisalOpinion) || {};
-    const status = row.querySelector("select")?.value || "pending";
-    return {
-      ...previous,
-      id: row.dataset.appraisalOpinion,
-      status,
-      response: row.querySelector("textarea")?.value || "",
-      respondedAt: status === "received" ? previous.respondedAt || new Date().toISOString() : "",
-    };
-  });
-  return publicInvestmentAppraisalOpinionDrafts;
-}
-
-function renderPublicInvestmentAppraisalOpinions() {
-  const container = byId("publicInvestmentAppraisalOpinionList");
-  if (!container) return;
-  if (!publicInvestmentAppraisalOpinionDrafts.length) {
-    container.innerHTML = '<div class="empty-state">Chưa có yêu cầu lấy ý kiến.</div>';
-    return;
-  }
-  container.innerHTML = publicInvestmentAppraisalOpinionDrafts.map((item) => `<article class="appraisal-opinion-item" data-appraisal-opinion="${escapeHtml(item.id)}">
-    <div><strong>${escapeHtml(item.unit || personById(item.personId)?.name || "Ý kiến phối hợp")}</strong><p>${item.personId ? `Người xử lý: ${escapeHtml(personById(item.personId)?.name || "Không xác định")} · ` : ""}Hạn phản hồi: ${formatDate(item.dueDate) || "Chưa đặt"}</p></div>
-    <button class="danger ghost" type="button" data-appraisal-opinion-remove="${escapeHtml(item.id)}" aria-label="Xóa yêu cầu lấy ý kiến">Xóa</button>
-    <div class="appraisal-opinion-response"><select aria-label="Trạng thái phản hồi"><option value="pending"${item.status !== "received" ? " selected" : ""}>Đang chờ</option><option value="received"${item.status === "received" ? " selected" : ""}>Đã nhận</option></select><textarea rows="2" maxlength="4000" placeholder="Nội dung phản hồi...">${escapeHtml(item.response || "")}</textarea></div>
-  </article>`).join("");
-}
-
-function renderPublicInvestmentAppraisalHistory(history = []) {
-  const container = byId("publicInvestmentAppraisalHistory");
-  const records = normalizePublicInvestmentAppraisalHistory(history).slice().reverse();
-  container.innerHTML = records.length ? records.map((item) => `<article class="appraisal-history-item"><div><strong>${escapeHtml(item.action || "Cập nhật hồ sơ")}</strong><p>${escapeHtml(item.details || "")} ${item.createdBy ? `· ${escapeHtml(item.createdBy)}` : ""} ${item.createdAt ? `· ${escapeHtml(formatDateTime(item.createdAt))}` : ""}</p></div></article>`).join("") : '<div class="empty-state">Lịch sử sẽ được ghi tự động khi lưu hồ sơ.</div>';
-}
-
-function resetPublicInvestmentAppraisalForm() {
-  byId("publicInvestmentAppraisalForm")?.reset();
-  byId("publicInvestmentAppraisalId").value = "";
-  byId("publicInvestmentAppraisalReceivedDate").value = gpmbWorkflowTodayIso();
-  byId("publicInvestmentAppraisalDueDate").value = addDaysToIsoDate(gpmbWorkflowTodayIso(), 15);
-  const current = currentPerson();
-  if (current?.id) byId("publicInvestmentAppraisalLeadId").value = current.id;
-  publicInvestmentAppraisalOpinionDrafts = [];
-  renderPublicInvestmentAppraisalChecklist([]);
-  renderPublicInvestmentAppraisalOpinions();
-  renderPublicInvestmentAppraisalHistory([]);
-  byId("printPublicInvestmentAppraisal")?.classList.add("is-hidden");
-  byId("publicInvestmentAppraisalDialogTitle").textContent = "Tạo hồ sơ thẩm định";
-}
-
-function openPublicInvestmentAppraisalFormDialog(recordId = "") {
-  if (!publicInvestmentAppraisalOnlineSyncSupported()) {
-    showSystemToast("Máy chủ chưa hỗ trợ phân hệ thẩm định", "Cần triển khai Edge Function và migration phiên bản mới trước khi lưu hồ sơ online.", { tone: "warning", duration: 10000 });
-    return;
-  }
-  const record = publicInvestmentAppraisalById(recordId);
-  if (record && !canViewPublicInvestmentAppraisal(record)) {
-    showSystemToast("Không có quyền xem hồ sơ", "Hồ sơ này nằm ngoài phạm vi tài khoản hiện tại.", { tone: "warning" });
-    return;
-  }
-  if (!record && !canCreatePublicInvestmentAppraisal()) {
-    showSystemToast("Không có quyền tạo hồ sơ", "Chỉ Ban lãnh đạo, Trưởng/Phó phòng hoặc Trưởng bộ phận/Trưởng nhóm được tạo hồ sơ thẩm định.", { tone: "warning" });
-    return;
-  }
-  publicInvestmentAppraisalSelectOptions(record);
-  resetPublicInvestmentAppraisalForm();
-  if (record) {
-    byId("publicInvestmentAppraisalId").value = record.id;
-    byId("publicInvestmentAppraisalProjectId").value = record.projectId;
-    byId("publicInvestmentAppraisalCode").value = record.code;
-    byId("publicInvestmentAppraisalStage").value = record.stage;
-    byId("publicInvestmentAppraisalTitle").value = record.title;
-    byId("publicInvestmentAppraisalGroup").value = record.projectGroup;
-    byId("publicInvestmentAppraisalSector").value = record.sector || "";
-    byId("publicInvestmentAppraisalAuthority").value = record.authority || "";
-    byId("publicInvestmentAppraisalCapitalSource").value = record.capitalSource || "";
-    byId("publicInvestmentAppraisalConstruction").checked = record.hasConstructionComponent === true;
-    byId("publicInvestmentAppraisalReceivedDate").value = record.receivedDate || "";
-    byId("publicInvestmentAppraisalDueDate").value = record.dueDate || "";
-    byId("publicInvestmentAppraisalStatus").value = record.status;
-    byId("publicInvestmentAppraisalLeadId").value = record.leadAppraiserId || "";
-    setPublicInvestmentAppraisalMultipleSelection("publicInvestmentAppraisalAssigneeIds", record.assigneeIds);
-    setPublicInvestmentAppraisalMultipleSelection("publicInvestmentAppraisalArchiveIds", record.archiveRecordIds);
-    renderPublicInvestmentAppraisalTaskOptions(record.projectId, record.taskId);
-    renderPublicInvestmentAppraisalChecklist(record.checklist);
-    publicInvestmentAppraisalOpinionDrafts = normalizePublicInvestmentAppraisalOpinions(record.opinions);
-    renderPublicInvestmentAppraisalOpinions();
-    byId("publicInvestmentAppraisalConclusion").value = record.conclusion || "";
-    renderPublicInvestmentAppraisalHistory(record.history);
-    byId("publicInvestmentAppraisalDialogTitle").textContent = canEditPublicInvestmentAppraisal(record) ? "Cập nhật hồ sơ thẩm định" : "Chi tiết hồ sơ thẩm định";
-    byId("printPublicInvestmentAppraisal").classList.remove("is-hidden");
-  }
-  const editable = !record || canEditPublicInvestmentAppraisal(record);
-  Array.from(byId("publicInvestmentAppraisalForm")?.elements || []).forEach((element) => {
-    if (["printPublicInvestmentAppraisal", "resetPublicInvestmentAppraisal"].includes(element.id)) return;
-    element.disabled = !editable;
-  });
-  byId("savePublicInvestmentAppraisal")?.classList.toggle("is-hidden", !editable);
-  byId("resetPublicInvestmentAppraisal")?.classList.toggle("is-hidden", Boolean(record) || !editable);
-  const coreEditable = !record || canCreatePublicInvestmentAppraisal();
-  if (record && editable && !coreEditable) {
-    [
-      "publicInvestmentAppraisalProjectId",
-      "publicInvestmentAppraisalCode",
-      "publicInvestmentAppraisalStage",
-      "publicInvestmentAppraisalTitle",
-      "publicInvestmentAppraisalGroup",
-      "publicInvestmentAppraisalSector",
-      "publicInvestmentAppraisalAuthority",
-      "publicInvestmentAppraisalCapitalSource",
-      "publicInvestmentAppraisalConstruction",
-      "publicInvestmentAppraisalReceivedDate",
-      "publicInvestmentAppraisalDueDate",
-      "publicInvestmentAppraisalLeadId",
-      "publicInvestmentAppraisalAssigneeIds",
-      "publicInvestmentAppraisalTaskId",
-      "publicInvestmentAppraisalArchiveIds",
-    ].forEach((id) => {
-      const field = byId(id);
-      if (field) field.disabled = true;
-    });
-  }
-  if (record && !canConcludePublicInvestmentAppraisal(record)) {
-    byId("publicInvestmentAppraisalConclusion").readOnly = true;
-  }
-  openModal("publicInvestmentAppraisalDialog");
-}
-
-function closePublicInvestmentAppraisalFormDialog() {
-  closeModal("publicInvestmentAppraisalDialog");
-}
-
-function savePublicInvestmentAppraisal() {
-  if (!publicInvestmentAppraisalOnlineSyncSupported()) return;
-  const existing = publicInvestmentAppraisalById(byId("publicInvestmentAppraisalId").value);
-  if (existing && !canEditPublicInvestmentAppraisal(existing)) return;
-  if (!existing && !canCreatePublicInvestmentAppraisal()) return;
-  const project = projectById(byId("publicInvestmentAppraisalProjectId").value);
-  const receivedDate = byId("publicInvestmentAppraisalReceivedDate").value;
-  const dueDate = byId("publicInvestmentAppraisalDueDate").value;
-  if (!project || !receivedDate || !dueDate || dueDate < receivedDate) {
-    showSystemToast("Chưa thể lưu hồ sơ", "Hãy chọn dự án và kiểm tra thời hạn thẩm định không trước ngày tiếp nhận.", { tone: "warning" });
-    return;
-  }
-  const account = currentAccount();
-  const timestamp = new Date().toISOString();
-  const leadId = byId("publicInvestmentAppraisalLeadId").value;
-  const lead = personById(leadId);
-  const requestedStatus = byId("publicInvestmentAppraisalStatus").value;
-  const conclusionScopeRecord = existing || { departmentId: lead?.departmentId || currentDepartmentId() };
-  if (["completed", "rejected"].includes(requestedStatus) && !canConcludePublicInvestmentAppraisal(conclusionScopeRecord)) {
-    showSystemToast("Chưa thể kết luận hồ sơ", "Chỉ Ban lãnh đạo hoặc Trưởng/Phó phòng phụ trách mới được kết luận hồ sơ thẩm định.", { tone: "warning" });
-    return;
-  }
-  const status = requestedStatus;
-  const action = existing ? "Cập nhật hồ sơ thẩm định" : "Tạo hồ sơ thẩm định";
-  const next = normalizePublicInvestmentAppraisals([{
-    ...(existing || {}),
-    id: existing?.id || `public-appraisal-${crypto.randomUUID?.() || Date.now()}`,
-    projectId: project.id,
-    code: byId("publicInvestmentAppraisalCode").value,
-    title: byId("publicInvestmentAppraisalTitle").value,
-    stage: byId("publicInvestmentAppraisalStage").value,
-    projectGroup: byId("publicInvestmentAppraisalGroup").value,
-    sector: byId("publicInvestmentAppraisalSector").value,
-    authority: byId("publicInvestmentAppraisalAuthority").value,
-    capitalSource: byId("publicInvestmentAppraisalCapitalSource").value,
-    hasConstructionComponent: byId("publicInvestmentAppraisalConstruction").checked,
-    receivedDate,
-    dueDate,
-    status,
-    departmentId: existing?.departmentId || lead?.departmentId || currentDepartmentId(),
-    leadAppraiserId: leadId,
-    assigneeIds: publicInvestmentAppraisalMultipleSelection("publicInvestmentAppraisalAssigneeIds"),
-    taskId: byId("publicInvestmentAppraisalTaskId").value,
-    archiveRecordIds: publicInvestmentAppraisalMultipleSelection("publicInvestmentAppraisalArchiveIds"),
-    checklist: readPublicInvestmentAppraisalChecklist(),
-    opinions: collectPublicInvestmentAppraisalOpinionDrafts(),
-    conclusion: byId("publicInvestmentAppraisalConclusion").value,
-    history: [...(existing?.history || []), { id: `appraisal-history-${Date.now()}`, action, details: `${publicInvestmentAppraisalStatusLabel(status)} · Checklist ${publicInvestmentAppraisalProgress({ checklist: readPublicInvestmentAppraisalChecklist() })}%`, createdAt: timestamp, createdBy: account?.displayName || account?.username || "", createdById: account?.id || "" }],
-    createdAt: existing?.createdAt || timestamp,
-    createdBy: existing?.createdBy || account?.displayName || account?.username || "",
-    createdById: existing?.createdById || account?.id || "",
-    updatedAt: timestamp,
-    updatedBy: account?.displayName || account?.username || "",
-    updatedById: account?.id || "",
-  }], state.projectCatalog)[0];
-  if (!next || !next.code || !next.title || !next.leadAppraiserId) {
-    showSystemToast("Chưa thể lưu hồ sơ", "Mã hồ sơ, nội dung thẩm định và người chủ trì là bắt buộc.", { tone: "warning" });
-    return;
-  }
-  const duplicate = (state.publicInvestmentAppraisals || []).some((item) => item.id !== next.id && normalizeSearchText(item.code) === normalizeSearchText(next.code));
-  if (duplicate) {
-    showSystemToast("Trùng mã hồ sơ", "Mỗi hồ sơ thẩm định phải có một mã riêng.", { tone: "warning" });
-    return;
-  }
-  const index = (state.publicInvestmentAppraisals || []).findIndex((item) => item.id === next.id);
-  if (index >= 0) state.publicInvestmentAppraisals[index] = next;
-  else state.publicInvestmentAppraisals = [...(state.publicInvestmentAppraisals || []), next];
-  logActivity({ action, module: "Thẩm định dự án đầu tư công", targetType: "public-investment-appraisal", targetId: next.id, title: next.title, details: `${next.code} · ${next.projectName}` });
-  saveState();
-  closePublicInvestmentAppraisalFormDialog();
-  renderPublicInvestmentAppraisals();
-  showSystemToast("Đã lưu hồ sơ thẩm định", `${next.code} đã được cập nhật.`, { tone: "success" });
-}
-
-function deletePublicInvestmentAppraisal(id) {
-  const record = publicInvestmentAppraisalById(id);
-  if (!canDeletePublicInvestmentAppraisal(record)) return;
-  if (!window.confirm(`Xóa hồ sơ ${record.code}? Thao tác này không thể hoàn tác.`)) return;
-  state.publicInvestmentAppraisals = (state.publicInvestmentAppraisals || []).filter((item) => item.id !== record.id);
-  registerDeletedId(record.id);
-  logActivity({ action: "Xóa hồ sơ thẩm định", module: "Thẩm định dự án đầu tư công", targetType: "public-investment-appraisal", targetId: record.id, title: record.title, details: record.code });
-  saveState();
-  renderPublicInvestmentAppraisals();
-}
-
-function printPublicInvestmentAppraisalReport(id) {
-  const record = publicInvestmentAppraisalById(id);
-  if (!record || !canViewPublicInvestmentAppraisal(record)) return;
-  const checklist = normalizePublicInvestmentAppraisalChecklist(record.checklist);
-  const reportWindow = window.open("", "_blank", "width=1100,height=800");
-  if (!reportWindow) {
-    showSystemToast("Không thể mở báo cáo", "Trình duyệt đang chặn cửa sổ báo cáo. Hãy cho phép popup rồi thử lại.", { tone: "warning" });
-    return;
-  }
-  reportWindow.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${escapeHtml(record.code)} - Báo cáo thẩm định</title><style>body{font-family:Arial,sans-serif;color:#17283a;margin:28px;line-height:1.45}h1{font-size:24px;margin:4px 0}h2{font-size:17px;margin-top:24px;border-bottom:1px solid #b9c9d4;padding-bottom:5px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;margin-top:18px}.meta div{border-bottom:1px dotted #ccd6dd;padding:4px 0}table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}th,td{border:1px solid #bccbd5;padding:7px;text-align:left;vertical-align:top}th{background:#edf4f6}.result{font-weight:700}.footer{margin-top:30px;text-align:right}@media print{body{margin:12mm}.no-print{display:none}}</style></head><body><p>PHÂN HỆ THẨM ĐỊNH DỰ ÁN ĐẦU TƯ CÔNG</p><h1>BÁO CÁO THẨM ĐỊNH</h1><strong>${escapeHtml(record.title)}</strong><div class="meta"><div>Mã hồ sơ: <b>${escapeHtml(record.code)}</b></div><div>Trạng thái: <b>${escapeHtml(publicInvestmentAppraisalStatusLabel(record.status))}</b></div><div>Dự án: ${escapeHtml(record.projectName)}</div><div>Giai đoạn: ${escapeHtml(publicInvestmentAppraisalStageLabel(record.stage))}</div><div>Nhóm dự án: ${escapeHtml(record.projectGroup)}</div><div>Thời hạn: ${escapeHtml(formatDate(record.dueDate))}</div><div>Chủ trì: ${escapeHtml(personById(record.leadAppraiserId)?.name || "")}</div><div>Nguồn vốn: ${escapeHtml(record.capitalSource || "Chưa cập nhật")}</div></div><h2>Kết quả checklist</h2><table><thead><tr><th>Nhóm</th><th>Nội dung</th><th>Kết quả</th><th>Ghi chú / căn cứ</th></tr></thead><tbody>${PUBLIC_INVESTMENT_APPRAISAL_CHECKLIST.map((template) => { const value = checklist.find((item) => item.id === template.id); return `<tr><td>${escapeHtml(template.group)}</td><td>${escapeHtml(template.title)}</td><td class="result">${escapeHtml(publicInvestmentAppraisalCheckLabel(value?.status))}</td><td>${escapeHtml(value?.note || "")}</td></tr>`; }).join("")}</tbody></table><h2>Kết luận / kiến nghị</h2><p>${escapeHtml(record.conclusion || "Chưa có kết luận.").replace(/\n/g, "<br>")}</p><p class="footer">Người xuất: ${escapeHtml(currentAccount()?.displayName || "")}<br>${escapeHtml(formatDateTime(new Date().toISOString()))}</p></body></html>`);
-  reportWindow.document.close();
-  reportWindow.onafterprint = () => reportWindow.close();
-  window.setTimeout(() => { reportWindow.focus(); reportWindow.print(); }, 350);
-}
-
-function gpmbCasesOnlineSyncSupported() {
-  if (isOfflineFileRuntime()) return true;
-  return usingSupabaseSync() && deploymentVersionAtLeast(sharedSync.deploymentVersion, GPMB_CASES_DEPLOYMENT_VERSION);
 }
 
 function canAdjustGpmbWorkflowTimeline() {
@@ -18548,316 +18785,30 @@ function saveGpmbWorkflowInfo() {
   return true;
 }
 
-function gpmbCaseById(caseId) {
-  return (state.gpmbCases || []).find((item) => item.id === String(caseId || "")) || null;
-}
-
-function canDeleteGpmbCase(record) {
-  return !!record && isAdmin();
-}
-
-function gpmbCaseStatusLabel(status) {
-  return {
-    [GPMB_CASE_STATUS_NEW]: "Mới tiếp nhận",
-    [GPMB_CASE_STATUS_PROCESSING]: "Đang xử lý",
-    [GPMB_CASE_STATUS_BLOCKED]: "Có vướng mắc",
-    [GPMB_CASE_STATUS_COMPLETED]: "Đã bàn giao",
-  }[status] || "Mới tiếp nhận";
-}
-
-function gpmbCaseSubjectTypeLabel(type) {
-  return {
-    household: "Hộ gia đình, cá nhân",
-    organization: "Tổ chức",
-    land_parcel: "Thửa đất độc lập",
-  }[type] || "Hộ gia đình, cá nhân";
-}
-
-function gpmbCaseAreaLabel(value) {
-  const area = gpmbCaseArea(value);
-  return area === "" ? "" : `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(area)} m²`;
-}
-
-function gpmbCaseNoteHistoryHtml(record) {
-  const history = gpmbCaseNoteHistory(record?.noteHistory, record).slice().reverse();
-  if (!history.length) return '<p class="muted">Chưa có lịch sử cập nhật nội dung vướng mắc hoặc ghi chú xử lý.</p>';
-  return `<div class="gpmb-case-note-history-list">${history.map((entry) => `
-    <article class="gpmb-case-note-history-item">
-      <div><strong>${escapeHtml(entry.createdBy || "Không rõ tài khoản")}</strong><time datetime="${escapeHtml(entry.createdAt)}">${escapeHtml(formatDateTime(entry.createdAt) || "Chưa rõ thời điểm")}</time></div>
-      <p>${escapeHtml(entry.note || "Đã xóa nội dung vướng mắc / ghi chú xử lý.")}</p>
-    </article>`).join("")}</div>`;
-}
-
-function renderGpmbCaseNoteHistory(record = null) {
-  const container = byId("gpmbCaseNoteHistory");
-  if (!container) return;
-  container.classList.toggle("is-hidden", !record);
-  container.innerHTML = record
-    ? `<div class="gpmb-case-note-history-head"><strong>Lịch sử nội dung vướng mắc / ghi chú xử lý</strong><span>${gpmbCaseNoteHistory(record.noteHistory, record).length} lần cập nhật</span></div>${gpmbCaseNoteHistoryHtml(record)}`
-    : "";
-}
-
-function gpmbCaseWorkflowOptions(selectedId = "", includeBlank = true) {
-  const workflows = [...(state.gpmbWorkflows || [])]
-    .sort((left, right) => String(right.updatedAt || right.createdAt || "").localeCompare(String(left.updatedAt || left.createdAt || "")));
-  const blank = includeBlank ? `<option value="">${workflows.length ? "Chọn đợt GPMB" : "Chưa có đợt GPMB"}</option>` : "";
-  return blank + workflows.map((workflow) => `<option value="${escapeHtml(workflow.id)}"${workflow.id === selectedId ? " selected" : ""}>${escapeHtml(workflow.title || "Đợt GPMB")} · ${escapeHtml(workflow.projectName || "Chưa gắn dự án")}</option>`).join("");
-}
-
-function renderGpmbCaseFormSteps(selectedStepId = "") {
-  const select = byId("gpmbCaseCurrentStep");
-  const workflow = gpmbWorkflowById(byId("gpmbCaseWorkflowId")?.value);
-  if (!select) return;
-  const steps = gpmbCaseEnabledSteps(workflow);
-  if (!workflow || !steps.length) {
-    select.innerHTML = '<option value="">Chọn đợt GPMB trước</option>';
-    select.disabled = true;
-    return;
-  }
-  select.disabled = false;
-  select.innerHTML = steps.map((step) => `<option value="${escapeHtml(step.id)}">${escapeHtml(gpmbWorkflowStepLabel(step))} · ${escapeHtml(step.title || "")}</option>`).join("");
-  const preferred = steps.some((step) => step.id === selectedStepId)
-    ? selectedStepId
-    : (steps.some((step) => step.id === workflow.currentStepId) ? workflow.currentStepId : steps[0].id);
-  select.value = preferred;
-}
-
-function openGpmbCaseManagerDialog(workflowId = "") {
-  if (!canManageGpmbWorkflows()) return;
-  const filter = byId("gpmbCaseWorkflowFilter");
-  const activeValue = String(workflowId || filter?.value || "");
-  if (filter) {
-    filter.innerHTML = `<option value="">Tất cả đợt GPMB</option>${gpmbCaseWorkflowOptions(activeValue, false)}`;
-    filter.value = activeValue;
-  }
-  renderGpmbCases();
-  const dialog = byId("gpmbCaseManagerDialog");
-  if (!dialog) return;
-  dialog.classList.remove("is-hidden");
-  dialog.setAttribute("aria-hidden", "false");
-  byId("openGpmbCaseCreate")?.focus();
-}
-
-function closeGpmbCaseManagerDialog() {
-  const dialog = byId("gpmbCaseManagerDialog");
-  if (!dialog) return;
-  dialog.classList.add("is-hidden");
-  dialog.setAttribute("aria-hidden", "true");
-}
-
-function openGpmbCaseFormDialog(caseId = "") {
-  if (!canManageGpmbWorkflows()) return;
-  const record = caseId ? gpmbCaseById(caseId) : null;
-  if (caseId && !record) return;
-  const workflows = state.gpmbWorkflows || [];
-  if (!record && !workflows.length) {
-    showSystemToast("Chưa có đợt GPMB", "Khởi tạo một đợt GPMB trước khi thêm hồ sơ theo hộ/thửa đất.", { tone: "warning" });
-    return;
-  }
-  closeGpmbCaseManagerDialog();
-  const form = byId("gpmbCaseForm");
-  form?.reset();
-  byId("gpmbCaseId").value = record?.id || "";
-  byId("gpmbCaseFormTitle").textContent = record ? "Cập nhật hồ sơ GPMB" : "Thêm hồ sơ GPMB";
-  const workflowSelect = byId("gpmbCaseWorkflowId");
-  workflowSelect.innerHTML = gpmbCaseWorkflowOptions(record?.workflowId || "", true);
-  workflowSelect.value = record?.workflowId || "";
-  byId("gpmbCaseCode").value = record?.caseCode || "";
-  byId("gpmbCaseSubjectType").value = record?.subjectType || "household";
-  byId("gpmbCaseSubjectName").value = record?.subjectName || "";
-  byId("gpmbCaseRepresentative").value = record?.representative || "";
-  byId("gpmbCasePhone").value = record?.phone || "";
-  byId("gpmbCaseMapSheet").value = record?.mapSheet || "";
-  byId("gpmbCaseParcelNumber").value = record?.parcelNumber || "";
-  byId("gpmbCaseArea").value = record?.areaM2 ?? "";
-  byId("gpmbCaseAddress").value = record?.address || "";
-  byId("gpmbCaseStatus").value = record?.status || GPMB_CASE_STATUS_NEW;
-  byId("gpmbCaseNote").value = record?.note || "";
-  renderGpmbCaseNoteHistory(record);
-  renderGpmbCaseFormSteps(record?.currentStepId || "");
-  const dialog = byId("gpmbCaseFormDialog");
-  dialog.classList.remove("is-hidden");
-  dialog.setAttribute("aria-hidden", "false");
-  byId("gpmbCaseCode")?.focus();
-}
-
-function closeGpmbCaseFormDialog() {
-  const dialog = byId("gpmbCaseFormDialog");
-  dialog?.classList.add("is-hidden");
-  dialog?.setAttribute("aria-hidden", "true");
-  if (canManageGpmbWorkflows()) openGpmbCaseManagerDialog();
-}
-
-function saveGpmbCase() {
-  if (!canManageGpmbWorkflows()) return false;
-  if (!gpmbCasesOnlineSyncSupported()) {
-    showSystemToast("Máy chủ cần cập nhật", "Máy chủ online chưa hỗ trợ Hồ sơ GPMB theo hộ/thửa. Chưa có thay đổi nào được lưu; vui lòng triển khai đúng phiên bản máy chủ rồi thử lại.", { tone: "warning" });
-    return false;
-  }
-  const existing = gpmbCaseById(byId("gpmbCaseId")?.value);
-  const workflow = gpmbWorkflowById(byId("gpmbCaseWorkflowId")?.value);
-  const caseCode = gpmbCasePlainText(byId("gpmbCaseCode")?.value, 80).toUpperCase();
-  const subjectName = gpmbCasePlainText(byId("gpmbCaseSubjectName")?.value, 180);
-  const requestedArea = String(byId("gpmbCaseArea")?.value || "").trim();
-  const areaM2 = gpmbCaseArea(requestedArea);
-  if (!workflow || !caseCode || !subjectName) {
-    showSystemToast("Thiếu thông tin", "Chọn đợt GPMB, nhập mã hồ sơ và tên hộ dân hoặc đối tượng trước khi lưu.", { tone: "warning" });
-    return false;
-  }
-  if (requestedArea && areaM2 === "") {
-    showSystemToast("Diện tích chưa hợp lệ", "Diện tích phải là số từ 0 đến 1.000.000.000 m².", { tone: "warning" });
-    byId("gpmbCaseArea")?.focus();
-    return false;
-  }
-  const currentStepId = String(byId("gpmbCaseCurrentStep")?.value || "");
-  if (!gpmbCaseEnabledSteps(workflow).some((step) => step.id === currentStepId)) {
-    showSystemToast("Bước xử lý chưa hợp lệ", "Chọn một bước đang áp dụng trong đợt GPMB trước khi lưu.", { tone: "warning" });
-    return false;
-  }
-  const duplicate = (state.gpmbCases || []).find((item) => item.id !== existing?.id
-    && String(item.workflowId || "") === workflow.id
-    && String(item.caseCode || "").localeCompare(caseCode, "vi", { sensitivity: "accent" }) === 0);
-  if (duplicate) {
-    showSystemToast("Trùng mã hồ sơ", `Mã ${caseCode} đã được dùng cho ${duplicate.subjectName || "một hồ sơ khác"} trong đợt này.`, { tone: "warning" });
-    byId("gpmbCaseCode")?.focus();
-    return false;
-  }
-  const note = gpmbCasePlainText(byId("gpmbCaseNote")?.value, 4000, true);
-  const noteHistory = gpmbCaseNoteHistory(existing?.noteHistory, existing);
-  if (note !== gpmbCasePlainText(existing?.note, 4000, true)) {
-    const actor = currentActorInfo();
-    noteHistory.push({
-      id: uid("gpmb-case-note"),
-      note,
-      createdAt: new Date().toISOString(),
-      createdBy: actor.name,
-      createdById: actor.id,
-    });
-  }
-  const next = applyRecordAudit({
-    ...(existing || {}),
-    id: existing?.id || uid("gpmb-case"),
-    workflowId: workflow.id,
-    projectId: workflow.projectId || "",
-    projectName: workflow.projectName || "",
-    caseCode,
-    subjectType: String(byId("gpmbCaseSubjectType")?.value || "household"),
-    subjectName,
-    representative: gpmbCasePlainText(byId("gpmbCaseRepresentative")?.value, 120),
-    phone: gpmbCasePlainText(byId("gpmbCasePhone")?.value, 30),
-    mapSheet: gpmbCasePlainText(byId("gpmbCaseMapSheet")?.value, 80),
-    parcelNumber: gpmbCasePlainText(byId("gpmbCaseParcelNumber")?.value, 120),
-    areaM2,
-    address: gpmbCasePlainText(byId("gpmbCaseAddress")?.value, 260),
-    currentStepId,
-    status: GPMB_CASE_STATUS_VALUES.includes(String(byId("gpmbCaseStatus")?.value || ""))
-      ? String(byId("gpmbCaseStatus")?.value)
-      : GPMB_CASE_STATUS_NEW,
-    note,
-    noteHistory: noteHistory.slice(-GPMB_CASE_NOTE_HISTORY_LIMIT),
-  }, existing);
-  const index = (state.gpmbCases || []).findIndex((item) => item.id === next.id);
-  if (index >= 0) state.gpmbCases[index] = next;
-  else state.gpmbCases = [...(state.gpmbCases || []), next];
-  logActivity({
-    action: existing ? "Cập nhật hồ sơ GPMB" : "Thêm hồ sơ GPMB",
-    module: "Công việc",
-    targetType: "gpmb-case",
-    targetId: next.id,
-    details: `${next.caseCode} · ${next.subjectName} · ${workflow.title}`,
-  });
-  saveState();
-  renderAll();
-  closeGpmbCaseFormDialog();
-  openGpmbCaseManagerDialog(workflow.id);
-  showSystemToast(existing ? "Đã cập nhật hồ sơ" : "Đã thêm hồ sơ", `${next.caseCode} đã được gắn với ${workflow.title}.`, { tone: "success" });
-  return true;
-}
-
-function deleteGpmbCase(caseId) {
-  const record = gpmbCaseById(caseId);
-  if (!record || !canDeleteGpmbCase(record)) return false;
-  if (!gpmbCasesOnlineSyncSupported()) {
-    showSystemToast("Máy chủ cần cập nhật", "Máy chủ online chưa hỗ trợ xóa Hồ sơ GPMB theo hộ/thửa. Chưa có thay đổi nào được lưu.", { tone: "warning" });
-    return false;
-  }
-  if (!confirm(`Xóa hồ sơ ${record.caseCode} của ${record.subjectName || "đối tượng chưa rõ"}? Dữ liệu sẽ bị xóa trên toàn hệ thống.`)) return false;
-  registerDeletedId(record.id);
-  state.gpmbCases = (state.gpmbCases || []).filter((item) => item.id !== record.id);
-  logActivity({
-    action: "Xóa hồ sơ GPMB",
-    module: "Công việc",
-    targetType: "gpmb-case",
-    targetId: record.id,
-    details: `${record.caseCode} · ${record.subjectName || "Chưa rõ"}`,
-  });
-  saveState();
-  renderAll();
-  renderGpmbCases();
-  showSystemToast("Đã xóa hồ sơ", `${record.caseCode} không còn trong đợt GPMB.`, { tone: "success" });
-  return true;
-}
-
-function renderGpmbCases() {
-  const list = byId("gpmbCaseList");
-  const summary = byId("gpmbCaseSummary");
-  if (!list || !canManageGpmbWorkflows()) return;
-  const workflowId = String(byId("gpmbCaseWorkflowFilter")?.value || "");
-  const status = String(byId("gpmbCaseStatusFilter")?.value || "");
-  const search = String(byId("gpmbCaseSearch")?.value || "").trim().toLocaleLowerCase("vi");
-  const allRecords = state.gpmbCases || [];
-  const filtered = allRecords
-    .filter((record) => !workflowId || record.workflowId === workflowId)
-    .filter((record) => !status || record.status === status)
-    .filter((record) => !search || [record.caseCode, record.subjectName, record.representative, record.mapSheet, record.parcelNumber, record.address, record.projectName]
-      .some((value) => String(value || "").toLocaleLowerCase("vi").includes(search)))
-    .sort((left, right) => String(right.updatedAt || right.createdAt || "").localeCompare(String(left.updatedAt || left.createdAt || "")));
-  const scope = workflowId ? allRecords.filter((record) => record.workflowId === workflowId) : allRecords;
-  const blockedCount = scope.filter((record) => record.status === GPMB_CASE_STATUS_BLOCKED).length;
-  const completedCount = scope.filter((record) => record.status === GPMB_CASE_STATUS_COMPLETED).length;
-  if (summary) summary.innerHTML = `<span><strong>${scope.length}</strong>Tổng hồ sơ</span><span><strong>${blockedCount}</strong>Có vướng mắc</span><span><strong>${completedCount}</strong>Đã bàn giao</span><span><strong>${filtered.length}</strong>Đang hiển thị</span>`;
-  list.classList.toggle("empty-state", !filtered.length);
-  list.innerHTML = filtered.length ? filtered.map((record) => {
-    const workflow = gpmbWorkflowById(record.workflowId);
-    const step = gpmbCaseEnabledSteps(workflow).find((item) => item.id === record.currentStepId);
-    const land = [record.mapSheet ? `Tờ ${record.mapSheet}` : "", record.parcelNumber ? `Thửa ${record.parcelNumber}` : "", gpmbCaseAreaLabel(record.areaM2)].filter(Boolean).join(" · ");
-    const note = String(record.note || "").split("\n").find(Boolean) || "Chưa ghi nhận vướng mắc hoặc nội dung xử lý.";
-    return `<article class="gpmb-case-card">
-      <div class="gpmb-case-card-head"><div><span class="gpmb-case-code">${escapeHtml(record.caseCode || "Chưa cấp mã")}</span><h3>${escapeHtml(record.subjectName || "Đối tượng chưa cập nhật")}</h3><p>${escapeHtml(gpmbCaseSubjectTypeLabel(record.subjectType))}${record.representative ? ` · ${escapeHtml(record.representative)}` : ""}</p></div><span class="gpmb-case-status is-${escapeHtml(record.status || GPMB_CASE_STATUS_NEW)}">${escapeHtml(gpmbCaseStatusLabel(record.status))}</span></div>
-      <div class="gpmb-case-card-grid"><span><b>Đợt GPMB</b>${escapeHtml(workflow?.title || "Không còn đợt liên kết")}</span><span><b>Hộ/thửa đất</b>${escapeHtml(land || "Chưa cập nhật tờ, thửa, diện tích")}</span><span><b>Bước xử lý</b>${escapeHtml(step ? `${gpmbWorkflowStepLabel(step)} · ${step.title}` : "Chưa xác định")}</span><span><b>Cập nhật</b>${escapeHtml(formatDateTime(record.updatedAt) || "Chưa rõ")}</span></div>
-      <p class="gpmb-case-card-note">${escapeHtml(note)}</p>
-      <div class="gpmb-case-card-actions"><button class="ghost" type="button" data-edit-gpmb-case="${escapeHtml(record.id)}">Cập nhật</button>${canDeleteGpmbCase(record) ? `<button class="ghost danger-action" type="button" data-delete-gpmb-case="${escapeHtml(record.id)}">Xóa</button>` : ""}</div>
-    </article>`;
-  }).join("") : "Chưa có hồ sơ phù hợp với bộ lọc.";
-}
-
 function deleteGpmbWorkflow(workflowId) {
   const workflow = gpmbWorkflowById(workflowId);
   if (!workflow || !canDeleteGpmbWorkflow(workflow)) return false;
   const linkedTasks = (state.tasks || []).filter((task) => String(task.gpmbWorkflowId || "") === workflow.id);
-  const linkedCases = (state.gpmbCases || []).filter((record) => String(record.workflowId || "") === workflow.id);
   const completedSteps = (workflow.steps || []).filter((step) => step.status === GPMB_STEP_COMPLETED).length;
-  const message = `Xóa đợt GPMB "${workflow.title}"? ${linkedTasks.length} công việc GPMB và ${linkedCases.length} hồ sơ hộ/thửa liên quan sẽ bị xóa cùng đợt này.${completedSteps ? ` Đợt đã có ${completedSteps} bước hoàn thành.` : ""} Dữ liệu sẽ bị xóa trên toàn hệ thống.`;
+  const message = `Xóa đợt GPMB "${workflow.title}"? ${linkedTasks.length} công việc GPMB đã sinh sẽ bị xóa cùng đợt này.${completedSteps ? ` Đợt đã có ${completedSteps} bước hoàn thành.` : ""} Dữ liệu sẽ bị xóa trên toàn hệ thống.`;
   if (!confirm(message)) return false;
   registerDeletedId(workflow.id);
   linkedTasks.forEach((task) => {
     registerDeletedId(task.id);
     syncPersonalEvaluationTaskScoresForTask(null, task);
   });
-  linkedCases.forEach((record) => registerDeletedId(record.id));
   state.gpmbWorkflows = (state.gpmbWorkflows || []).filter((item) => item.id !== workflow.id);
   state.tasks = (state.tasks || []).filter((task) => String(task.gpmbWorkflowId || "") !== workflow.id);
-  state.gpmbCases = (state.gpmbCases || []).filter((record) => String(record.workflowId || "") !== workflow.id);
   logActivity({
     action: "Xóa đợt GPMB",
     module: "Công việc",
     targetType: "gpmb-workflow",
     targetId: workflow.id,
-    details: `${workflow.title} · ${workflow.projectName || "Chưa gắn dự án"} · xóa kèm ${linkedTasks.length} công việc GPMB và ${linkedCases.length} hồ sơ hộ/thửa.`,
+    details: `${workflow.title} · ${workflow.projectName || "Chưa gắn dự án"} · xóa kèm ${linkedTasks.length} công việc GPMB.`,
   });
   saveState();
   renderAll();
-  showSystemToast("Đã xóa đợt GPMB", `${linkedTasks.length} công việc và ${linkedCases.length} hồ sơ hộ/thửa liên quan cũng đã được xóa.`, { tone: "success" });
+  showSystemToast("Đã xóa đợt GPMB", `${linkedTasks.length} công việc GPMB liên quan cũng đã được xóa.`, { tone: "success" });
   return true;
 }
 
@@ -19050,12 +19001,11 @@ function renderGpmbWorkflows() {
   const canAdjustTimeline = canAdjustGpmbWorkflowTimeline();
   const canEditInfo = canEditGpmbWorkflowInfo();
   byId("openGpmbWorkflowCreate")?.classList.toggle("is-hidden", !canManage);
-  byId("openGpmbCaseManager")?.classList.toggle("is-hidden", !canManage);
   if (summary) {
     const activeCount = workflows.filter((workflow) => workflow.status === GPMB_WORKFLOW_ACTIVE).length;
     summary.textContent = workflows.length
-      ? `${GPMB_WORKFLOW_TEMPLATE.length} bước theo quy trình đã phê duyệt · ${activeCount} đợt đang thực hiện trên ${workflows.length} đợt GPMB.`
-      : `${GPMB_WORKFLOW_TEMPLATE.length} bước theo quy trình đã phê duyệt · Chưa có đợt GPMB nào được khởi tạo.`;
+      ? `16 bước theo quy trình đã phê duyệt · ${activeCount} đợt đang thực hiện trên ${workflows.length} đợt GPMB.`
+      : "16 bước theo quy trình đã phê duyệt · Chưa có đợt GPMB nào được khởi tạo.";
   }
   if (notice) notice.textContent = canManage
     ? `${canAdjustTimeline ? "Bạn có thể điều chỉnh mốc thời hạn của bước chưa phát sinh. " : "Bạn có thể điều chỉnh phân công, phối hợp và nhánh nhiệm vụ; mốc thời hạn do Ban lãnh đạo hoặc Quản trị viên quyết định. "}${canEditInfo ? "Ban lãnh đạo và Quản trị viên có thể sửa tên đợt, dự án liên quan. " : ""}Bước sau chỉ xuất hiện sau khi bước trước hoàn thành và được duyệt Đạt.`
@@ -19066,12 +19016,10 @@ function renderGpmbWorkflows() {
     const task = current?.taskId ? (state.tasks || []).find((item) => item.id === current.taskId) : null;
     const completed = (workflow.steps || []).filter((step) => step.status === GPMB_STEP_COMPLETED).length;
     const canDelete = canDeleteGpmbWorkflow(workflow);
-    const workflowCases = (state.gpmbCases || []).filter((record) => record.workflowId === workflow.id);
-    const blockedCases = workflowCases.filter((record) => record.status === GPMB_CASE_STATUS_BLOCKED).length;
     return `<article class="gpmb-workflow-card">
-      <div class="gpmb-workflow-card-main"><div><span class="eyebrow">${escapeHtml(workflow.projectName || "Chưa gắn dự án")}</span><h4>${escapeHtml(workflow.title)}</h4><p>${escapeHtml(gpmbWorkflowStatusLabel(workflow.status))} · ${completed}/${workflow.steps.length} bước đã hoàn thành · ${workflowCases.length} hồ sơ hộ/thửa${blockedCases ? ` · ${blockedCases} vướng mắc` : ""}</p></div><span class="badge ${workflow.status === GPMB_WORKFLOW_COMPLETED ? "is-complete" : "is-active"}">${escapeHtml(gpmbWorkflowStatusLabel(workflow.status))}</span></div>
+      <div class="gpmb-workflow-card-main"><div><span class="eyebrow">${escapeHtml(workflow.projectName || "Chưa gắn dự án")}</span><h4>${escapeHtml(workflow.title)}</h4><p>${escapeHtml(gpmbWorkflowStatusLabel(workflow.status))} · ${completed}/${workflow.steps.length} bước đã hoàn thành</p></div><span class="badge ${workflow.status === GPMB_WORKFLOW_COMPLETED ? "is-complete" : "is-active"}">${escapeHtml(gpmbWorkflowStatusLabel(workflow.status))}</span></div>
       <div class="gpmb-workflow-card-current"><strong>${current ? `${gpmbWorkflowStepLabel(current)} · ${current.title}` : "Đã hoàn tất quy trình"}</strong><span>${current ? `${formatDate(current.startDate)} - ${formatDate(current.due)} · ${current.ownerName || "Chưa phân công"}${gpmbWorkflowCollaboratorNames(current.collaboratorIds).length ? ` · phối hợp ${gpmbWorkflowCollaboratorNames(current.collaboratorIds).join(", ")}` : ""}` : ""}</span></div>
-      <div class="gpmb-workflow-card-actions"><button class="ghost" type="button" data-open-gpmb-workflow="${escapeHtml(workflow.id)}">Xem quy trình</button><button class="ghost" type="button" data-open-gpmb-cases-workflow="${escapeHtml(workflow.id)}">Hồ sơ hộ/thửa</button>${canEditInfo ? `<button class="ghost" type="button" data-edit-gpmb-workflow="${escapeHtml(workflow.id)}">Sửa đợt</button>` : ""}${task ? `<button class="primary" type="button" data-open-gpmb-task="${escapeHtml(task.id)}">Mở công việc hiện tại</button>` : ""}${canDelete ? `<button class="ghost danger-action" type="button" data-delete-gpmb-workflow="${escapeHtml(workflow.id)}">Xóa đợt</button>` : ""}</div>
+      <div class="gpmb-workflow-card-actions"><button class="ghost" type="button" data-open-gpmb-workflow="${escapeHtml(workflow.id)}">Xem quy trình</button>${canEditInfo ? `<button class="ghost" type="button" data-edit-gpmb-workflow="${escapeHtml(workflow.id)}">Sửa đợt</button>` : ""}${task ? `<button class="primary" type="button" data-open-gpmb-task="${escapeHtml(task.id)}">Mở công việc hiện tại</button>` : ""}${canDelete ? `<button class="ghost danger-action" type="button" data-delete-gpmb-workflow="${escapeHtml(workflow.id)}">Xóa đợt</button>` : ""}</div>
     </article>`;
   }).join("") : "Chưa có đợt GPMB nào được khởi tạo.";
 }
@@ -19098,80 +19046,106 @@ function focusEditForm(formId, focusId) {
   byId(focusId)?.focus({ preventScroll: true });
 }
 
+function syncTaskFormDialogHeading() {
+  byId("taskFormDialogTitle").textContent = byId("taskId").value ? "Cập nhật công việc" : "Thêm công việc";
+}
 
-
-function showTaskFormDialog(...args) {
-  if (!canAccessView("tasks")) return false;
-  if (activeViewId() !== "tasks") switchView("tasks");
-  return runTaskFeature("tasks-form", "showTaskFormDialog", args);
+function showTaskFormDialog({ focusId = "taskTitle" } = {}) {
+  const dialog = byId("taskFormDialog");
+  if (!dialog) return;
+  syncTaskFormDialogHeading();
+  dialog.classList.remove("is-hidden");
+  dialog.setAttribute("aria-hidden", "false");
+  const focusTarget = () => {
+    const target = byId(focusId) || byId("taskTitle");
+    if (target && !target.disabled) target.focus({ preventScroll: true });
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(focusTarget);
+  else window.setTimeout(focusTarget, 0);
 }
 
 function closeTaskFormDialog() {
-  taskSurfaceGeneration++;
   const dialog = byId("taskFormDialog");
   if (!dialog) return;
   dialog.classList.add("is-hidden");
   dialog.setAttribute("aria-hidden", "true");
 }
 
-function openNewTaskFormDialog(...args) {
-  if (!canAccessView("tasks")) return false;
-  if (activeViewId() !== "tasks") switchView("tasks");
-  return runTaskFeature("tasks-form", "openNewTaskFormDialog", args);
+function openNewTaskFormDialog() {
+  if (!canCreateRegularTasks()) return;
+  resetTaskForm();
+  showTaskFormDialog();
 }
 
-function openTaskEditForm(...args) {
-  if (!canAccessView("tasks")) return false;
-  if (activeViewId() !== "tasks") switchView("tasks");
-  return runTaskFeature("tasks-form", "openTaskEditForm", args);
-}
-
-function syncTaskStatusChoices() {
-  return window.QldaFeatures?.get("tasks-form")?.syncTaskStatusChoices();
-}
-
-window.virtualAssistantApplyTaskDraft = (draft = {}) => runTaskFeature("tasks-form", "applyLunaTaskDraft", [draft]);
-
-window.virtualAssistantOpenTaskDraft = (draft = {}) => {
-  if (!canAccessView("tasks")) return false;
-  if (activeViewId() !== "tasks") switchView("tasks");
-  return runTaskFeature("tasks-form", "openTaskDraft", [draft]);
+window.virtualAssistantApplyTaskDraft = (draft = {}) => {
+  if (!canCreateRegularTasks() || !byId("taskFormDialog") || byId("taskFormDialog").classList.contains("is-hidden")) return false;
+  const title = byId("taskTitle");
+  title.value = String(draft.title || "").trim();
+  title.dispatchEvent(new Event("input", { bubbles: true }));
+  const projectSelect = byId("taskProjectId");
+  if (draft.projectId && Array.from(projectSelect.options).some((option) => option.value === String(draft.projectId))) {
+    projectSelect.value = String(draft.projectId);
+    projectSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const ownerSelect = byId("taskOwner");
+  if (draft.ownerId && canCreateRegularTaskForPerson(String(draft.ownerId))
+    && Array.from(ownerSelect.options).some((option) => option.value === String(draft.ownerId))) {
+    ownerSelect.value = String(draft.ownerId);
+    ownerSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const categorySelect = byId("taskCategory");
+  if (draft.category && Array.from(categorySelect.options).some((option) => normalizeSearchText(option.value) === normalizeSearchText(draft.category))) {
+    categorySelect.value = Array.from(categorySelect.options).find((option) => normalizeSearchText(option.value) === normalizeSearchText(draft.category)).value;
+    categorySelect.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const taskCollaborators = byId("taskCollaborators");
+  const allowedCollaboratorIds = Array.isArray(draft.collaboratorIds)
+    ? draft.collaboratorIds.map(String).filter((personId) => personId !== ownerSelect.value && canCreateRegularTaskForPerson(personId))
+    : [];
+  taskCollaborators.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
+    checkbox.checked = allowedCollaboratorIds.includes(checkbox.value);
+  });
+  updateTaskCollaboratorSummary();
+  const fieldValues = [
+    ["taskWorkType", draft.workType, ["routine", "arising"]],
+    ["taskPriority", draft.priority, ["normal", "high", "urgent"]],
+    ["taskRecurrence", draft.recurrence, ["none", "daily", "weekly", "monthly", "quarterly"]],
+  ];
+  fieldValues.forEach(([id, value, allowed]) => {
+    if (allowed.includes(value)) byId(id).value = value;
+  });
+  if (draft.note) byId("taskNote").value = String(draft.note);
+  const validDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))
+    && Number.isFinite(new Date(String(value) + "T00:00:00").getTime());
+  if (validDate(draft.startDate)) byId("taskStartDate").value = draft.startDate;
+  if (validDate(draft.due)) byId("taskDue").value = draft.due;
+  return true;
 };
 
-window.virtualAssistantOpenProgressForm = async (draft = {}) => {
+window.virtualAssistantOpenProgressForm = (draft = {}) => {
   if (String(currentAccount()?.id || "") !== String(draft.accountId || "")) return false;
-  let task = state.tasks.find((item) => String(item.id) === String(draft.taskId || ""));
-  let detailAlreadyOpened = false;
-  if (!task && taskServerReadsEnabled()) {
-    await openTaskDetailDialog(String(draft.taskId || ""));
-    if (String(currentAccount()?.id || "") !== String(draft.accountId || "")) return false;
-    task = state.tasks.find((item) => String(item.id) === String(draft.taskId || ""));
-    detailAlreadyOpened = !!task && byId("taskDetailDialog").dataset.taskId === task.id;
-    if (!detailAlreadyOpened) return false;
-  }
+  const task = state.tasks.find((item) => String(item.id) === String(draft.taskId || ""));
   if (!task || !canOpenTask(task) || !canUpdateTaskProgress(task)) return false;
   if (draft.currentProgress != null && Number(task.progress || 0) !== Number(draft.currentProgress)) return false;
-  const actorId = String(currentAccount()?.id || "");
-  if (!detailAlreadyOpened) await openTaskDetailDialog(task.id);
-  const currentTask = state.tasks.find((item) => item.id === task.id);
-  if (String(currentAccount()?.id || "") !== actorId || byId("taskDetailDialog").dataset.taskId !== task.id || !canUpdateTaskProgress(currentTask)) return false;
-  if (draft.currentProgress != null && Number(currentTask.progress || 0) !== Number(draft.currentProgress)) return false;
-  const opened = await openTaskDetailInlineEditor(task.id, "taskNote", { progressReportOnly: true });
-  if (!opened || String(currentAccount()?.id || "") !== actorId || taskDetailInlineEditor?.taskId !== task.id) return false;
-  const form = byId("taskForm");
+  openTaskDetailDialog(task.id);
+  const reportButton = byId("taskDetailActions").querySelector('[data-task-detail-action="report"]');
+  if (!reportButton) return false;
+  reportButton.click();
+  const assigned = isAssignedTask(task);
+  const form = byId(assigned ? "assignmentTaskForm" : "taskForm");
   if (!form || form.classList.contains("is-hidden")) return false;
-  const reportNote = byId("taskNote");
+  const reportNote = byId(assigned ? "assignmentTaskResponseNote" : "taskNote");
   if (reportNote && !reportNote.disabled) {
     reportNote.value = "";
     reportNote.dispatchEvent(new Event("input", { bubbles: true }));
   }
   return {
     taskId: String(task.id),
-    kind: TASK_KIND_REGULAR,
-    formId: "taskForm",
-    title: String(currentTask.title || "Công việc"),
-    currentStatus: normalizeTaskStatus(currentTask.status),
-    currentProgress: Math.max(0, Math.min(100, Number(currentTask.progress) || 0)),
+    kind: assigned ? TASK_KIND_ASSIGNED : TASK_KIND_REGULAR,
+    formId: assigned ? "assignmentTaskForm" : "taskForm",
+    title: String(task.title || "Công việc"),
+    currentStatus: normalizeTaskStatus(task.status),
+    currentProgress: Math.max(0, Math.min(100, Number(task.progress) || 0)),
   };
 };
 
@@ -19291,8 +19265,40 @@ function populatePersonForm(person) {
   applyFieldCustomizations();
 }
 
-function populateTaskForm(...args) {
-  return runTaskFeature("tasks-form", "populateTaskForm", args);
+function populateTaskForm(task) {
+  if (!task) return;
+  setTaskOwnerPickerOpen(false);
+  setTaskCollaboratorPickerOpen(false);
+  byId("taskId").value = task.id;
+  byId("taskTitle").value = task.title;
+  renderTaskProjectOptions();
+  byId("taskProjectId").value = projectIdForTask(task);
+  ensureTaskOwnerOption(task);
+  byId("taskOwner").value = task.ownerId;
+  updateTaskCollaboratorOptions(taskCollaboratorIds(task));
+  updateTaskCategoryOptions(task.category);
+  byId("taskWorkType").value = normalizeTaskWorkType(task);
+  byId("taskPriority").value = normalizeTaskPriority(task.priority);
+  byId("taskRecurrence").value = normalizeTaskRecurrence(task);
+  byId("taskStartDate").value = task.startDate || "";
+  byId("taskDue").value = task.due;
+  byId("taskDueTime").value = task.dueTime || "";
+  byId("taskStatus").value = editableTaskStatus(task);
+  byId("taskProgress").value = task.progress;
+  byId("taskQualityPercent").value = normalizeTaskQualityInput(task.qualityPercent);
+  byId("taskNote").value = task.note || "";
+  byId("taskFollowUpDate").value = task.followUpDate || "";
+  byId("taskBlockerStatus").value = normalizeTaskBlockerStatus(task.blockerStatus);
+  byId("taskBlockerNote").value = task.blockerNote || task.deadlineExtensionReason || "";
+  renderTaskDependencyOptions(taskDependencyIds(task), task.id);
+  updateTaskResponseMeta(task);
+  byId("taskAttachments").value = "";
+  renderTaskAttachmentSelection();
+  taskAttachmentDraft = [...(task.attachments || [])];
+  renderTaskAttachmentDraft();
+  updateTaskFormLock(task);
+  renderCustomFieldsForScope("tasks");
+  applyFieldCustomizations();
 }
 
 function latestTaskProgressReport(task) {
@@ -19344,24 +19350,435 @@ function taskProgressReportListHtml(task) {
   return rows ? `<div class="progress-report-list">${rows}</div>` : "";
 }
 
-
-
-
-
-
-
-function updateTaskFormLock(...args) {
-  return window.QldaFeatures?.get("tasks-form")?.updateTaskFormLock(...args);
+function renderTaskProgressReportList(targetId, task) {
+  const container = byId(targetId);
+  if (!container) return;
+  container.innerHTML = taskProgressReportRowsHtml(task);
 }
 
+function updateTaskResponseMeta(task) {
+  const taskProgressMeta = byId("taskProgressMeta");
+  if (!task) {
+    taskProgressMeta.textContent = "";
+    taskProgressMeta.dataset.baseText = "";
+    renderTaskProgressReportList("taskProgressReportList", null);
+    return;
+  }
+  const taskLatestReport = latestTaskProgressReport(task);
+  taskProgressMeta.textContent = taskLatestReport
+    ? `Cập nhật gần nhất lúc ${formatDateTime(taskLatestReport.createdAt)} bởi ${taskLatestReport.createdBy || "người thực hiện"}: ${formatScore(taskLatestReport.progress)}%.`
+    : "Chưa có cập nhật tiến độ.";
+  taskProgressMeta.dataset.baseText = taskProgressMeta.textContent;
+  renderTaskProgressReportList("taskProgressReportList", task);
+  return;
 
+  const responseMeta = byId("taskResponseMeta");
+  const progressMeta = byId("taskProgressMeta");
+  if (!task) {
+    responseMeta.textContent = "";
+    progressMeta.textContent = "";
+    progressMeta.dataset.baseText = "";
+    renderTaskProgressReportList("taskProgressReportList", null);
+    return;
+  }
+  if (!isAssignedTask(task)) {
+    responseMeta.textContent = "";
+    const latestReport = latestTaskProgressReport(task);
+    progressMeta.textContent = latestReport
+      ? `Cập nhật gần nhất lúc ${formatDateTime(latestReport.createdAt)} bởi ${latestReport.createdBy || "người thực hiện"}: ${formatScore(latestReport.progress)}%.`
+      : "Chưa có cập nhật tiến độ.";
+    progressMeta.dataset.baseText = progressMeta.textContent;
+    renderTaskProgressReportList("taskProgressReportList", task);
+    return;
+  }
+  responseMeta.textContent = task.responseAt
+    ? `Phản hồi lúc ${formatDateTime(task.responseAt)} bởi ${task.responseByName || "người được giao"}.`
+    : "Chưa có phản hồi nhận việc.";
+  const latestReport = latestTaskProgressReport(task);
+  progressMeta.textContent = latestReport
+    ? `Báo cáo/cập nhật gần nhất lúc ${formatDateTime(latestReport.createdAt)} bởi ${latestReport.createdBy || "người được giao"}: ${formatScore(latestReport.progress)}%.`
+    : "Chưa có báo cáo tiến độ.";
+  progressMeta.dataset.baseText = progressMeta.textContent;
+  renderTaskProgressReportList("taskProgressReportList", task);
+}
 
+function updateTaskDeadlineExtensionNotice(task = null) {
+  const notice = byId("taskDeadlineExtensionNotice");
+  if (!notice) return;
+  const existingTask = task || state.tasks.find((item) => item.id === byId("taskId").value);
+  const followUpDate = String(byId("taskFollowUpDate").value || "");
+  const dueDate = String(byId("taskDue").value || existingTask?.due || "");
+  const exceedsDue = Boolean(followUpDate && dueDate && followUpDate > dueDate);
+  const pending = taskDeadlineExtensionPending(existingTask);
+  notice.classList.remove("is-pending");
+  let message = "";
+  if (pending) {
+    notice.classList.add("is-pending");
+    message = `Đề nghị dời hạn đến ${formatDate(existingTask.deadlineExtensionRequestedDue) || "mốc mới"} đang chờ Trưởng/Phó phòng duyệt. Hạn hiện tại ${formatTaskDeadline(existingTask) || "vẫn được giữ nguyên"}; tiến độ công việc chưa bị đổi hạn.`;
+  } else if (exceedsDue && isGpmbWorkflowTask(existingTask)) {
+    message = "Công việc GPMB không gia hạn tại đây. Hãy điều chỉnh thời hạn bước trong Quản lý GPMB để đồng bộ lịch quy trình.";
+  } else if (exceedsDue) {
+    message = "Mốc cập nhật vượt Ngày hoàn thành. Hãy ghi căn cứ gia hạn trong Nội dung trở ngại / đề nghị hỗ trợ; hạn chỉ đổi sau khi Trưởng/Phó phòng duyệt.";
+  } else if (existingTask?.deadlineExtensionStatus === "approved") {
+    notice.classList.add("is-pending");
+    message = `Mốc mới đã được chấp nhận. Ngày hoàn thành hiện tại: ${formatTaskDeadline(existingTask) || "chưa có"}.`;
+  } else if (existingTask?.deadlineExtensionStatus === "rejected") {
+    message = `Đề nghị trước chưa được chấp nhận; hạn hiện tại vẫn là ${formatTaskDeadline(existingTask) || "chưa có"}.`;
+  }
+  notice.textContent = message;
+  notice.classList.toggle("is-hidden", !message);
+}
 
+function updateTaskFormLock(task = null) {
+  const existingTask = task || state.tasks.find((item) => item.id === byId("taskId").value);
+  const adminOverride = isAdmin();
+  const kind = TASK_KIND_REGULAR;
+  const ownerId = byId("taskOwner").value;
+  const canEditDetails = existingTask
+    ? canEditTaskDetails(existingTask)
+    : kind === TASK_KIND_ASSIGNED
+      ? canAssignTasks()
+      : canCreateRegularTasks();
+  const reportLockedByApproval = !!existingTask && taskProgressLockedAfterApproval(existingTask) && !adminOverride;
+  const canUpdateReport = existingTask ? !reportLockedByApproval && (adminOverride || canUpdateTaskProgress(existingTask) || canEditDetails) : canEditDetails;
+  const canUpdateCollaborators = existingTask ? !reportLockedByApproval && (canEditDetails || canUpdateTaskCollaborators(existingTask)) : canEditDetails;
+  const canEditQuality = !!existingTask && adminOverride;
+  byId("taskOwnerLabelText").textContent = kind === TASK_KIND_ASSIGNED ? "Người được giao" : "Người thực hiện";
+  byId("taskNoteLabelText").textContent = kind === TASK_KIND_ASSIGNED ? "Yêu cầu giao việc" : "Nội dung công việc / Báo cáo tiến độ";
+  byId("taskNote").placeholder = kind === TASK_KIND_ASSIGNED
+    ? "Nội dung yêu cầu, rủi ro, phối hợp, hồ sơ liên quan..."
+    : existingTask
+      ? "Nội dung công việc hoặc báo cáo tiến độ cập nhật..."
+      : "Nội dung công việc, báo cáo tiến độ, rủi ro, phối hợp, hồ sơ liên quan...";
+  document.querySelectorAll(".assignment-only").forEach((element) => {
+    element.classList.toggle("is-hidden", kind !== TASK_KIND_ASSIGNED);
+  });
+  document.querySelectorAll(".regular-only").forEach((element) => {
+    element.classList.toggle("is-hidden", kind !== TASK_KIND_REGULAR);
+  });
+  byId("taskForm")
+    .querySelectorAll("#taskTitle, #taskProjectId, #taskOwner, #taskCategory, #taskWorkType, #taskPriority, #taskRecurrence, #taskStartDate, #taskDue, #taskDueTime")
+    .forEach((input) => {
+      input.disabled = !canEditDetails;
+    });
+  const dependencyList = byId("taskDependencies");
+  if (dependencyList) {
+    dependencyList.classList.toggle("is-disabled", !canEditDetails);
+    dependencyList.setAttribute("aria-disabled", String(!canEditDetails));
+    dependencyList.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+      input.disabled = !canEditDetails;
+    });
+  }
+  const ownerPickerLocked = !canEditDetails || (isEmployee() && kind === TASK_KIND_REGULAR);
+  const ownerPicker = byId("taskOwnerPicker");
+  if (ownerPicker) {
+    ownerPicker.classList.toggle("is-disabled", ownerPickerLocked);
+    ownerPicker.setAttribute("aria-disabled", String(ownerPickerLocked));
+    byId("taskOwnerToggle").disabled = ownerPickerLocked;
+    byId("taskOwnerSearch").disabled = ownerPickerLocked;
+    if (ownerPickerLocked) setTaskOwnerPickerOpen(false);
+  }
+  byId("taskNote").disabled = reportLockedByApproval || (!canEditDetails && !(existingTask && canUpdateReport));
+  byId("taskCollaborators")
+    .querySelectorAll('input[type="checkbox"]')
+    .forEach((input) => {
+      input.disabled = !canUpdateCollaborators;
+    });
+  byId("taskCollaborators").classList.toggle("is-disabled", !canUpdateCollaborators);
+  const collaboratorPicker = byId("taskCollaboratorPicker");
+  if (collaboratorPicker) {
+    collaboratorPicker.classList.toggle("is-disabled", !canUpdateCollaborators);
+    collaboratorPicker.setAttribute("aria-disabled", String(!canUpdateCollaborators));
+    if (!canUpdateCollaborators) setTaskCollaboratorPickerOpen(false);
+  }
+  if (isEmployee() && kind === TASK_KIND_REGULAR) {
+    byId("taskOwner").disabled = true;
+  }
+  byId("taskStatus").disabled = !canUpdateReport;
+  syncTaskStatusChoices();
+  byId("taskForm")
+    .querySelectorAll("#taskProgress, #taskAttachments, #taskBlockerStatus, #taskBlockerNote")
+    .forEach((input) => {
+      input.disabled = !canUpdateReport;
+    });
+  const pendingDeadlineExtension = taskDeadlineExtensionPending(existingTask);
+  byId("taskFollowUpDate").disabled = !canUpdateReport || pendingDeadlineExtension;
+  const qualityInput = byId("taskQualityPercent");
+  if (!taskCompletionIsApproved(existingTask) && !adminOverride) {
+    qualityInput.value = "";
+  }
+  qualityInput.disabled = !canEditQuality;
+  qualityInput.title = canEditQuality
+    ? "Admin có thể cập nhật đánh giá chất lượng và mọi dữ liệu công việc, kể cả khi công việc đang khóa."
+    : "Đánh giá chất lượng được nhập cùng kết quả Đạt tại màn hình Duyệt hoàn thành.";
+  if (reportLockedByApproval) {
+    const progressMeta = byId("taskProgressMeta");
+    if (progressMeta) {
+      const baseText = progressMeta.dataset.baseText || progressMeta.textContent || "";
+      progressMeta.textContent = `${baseText ? `${baseText} ` : ""}Công việc đã được đánh giá hoàn thành là Đạt, báo cáo tiến độ đã khóa.`;
+    }
+  }
+  byId("taskForm").querySelector("button[type='submit']").disabled = !canEditDetails && !canUpdateReport && !canEditQuality;
+  updateTaskDeadlineExtensionNotice(existingTask);
+}
 
-function copyTaskToForm(...args) {
-  if (!canAccessView("tasks")) return false;
-  if (activeViewId() !== "tasks") switchView("tasks");
-  return runTaskFeature("tasks-form", "copyTaskToForm", args);
+function updateAssignmentTaskResponseMeta(task) {
+  const responseMeta = byId("assignmentTaskResponseMeta");
+  const progressMeta = byId("assignmentTaskProgressMeta");
+  if (!task) {
+    responseMeta.textContent = "";
+    progressMeta.textContent = "";
+    progressMeta.dataset.baseText = "";
+    renderTaskProgressReportList("assignmentTaskProgressReportList", null);
+    return;
+  }
+  responseMeta.textContent = task.responseAt
+    ? `Phản hồi lúc ${formatDateTime(task.responseAt)} bởi ${task.responseByName || "người được giao"}.`
+    : "Chưa có phản hồi nhận việc.";
+  const latestReport = latestTaskProgressReport(task);
+  progressMeta.textContent = latestReport
+    ? `Báo cáo gần nhất lúc ${formatDateTime(latestReport.createdAt)} bởi ${latestReport.createdBy || "người được giao"}: ${formatScore(latestReport.progress)}%.`
+    : "Chưa có báo cáo tiến độ.";
+  progressMeta.dataset.baseText = progressMeta.textContent;
+  renderTaskProgressReportList("assignmentTaskProgressReportList", task);
+}
+
+function updateAssignmentTaskFormLock(task = null) {
+  const existingTask = task || state.tasks.find((item) => item.id === byId("assignmentTaskId").value);
+  const adminOverride = isAdmin();
+  const isClosed = existingTask && normalizeTaskStatus(existingTask.status) === TASK_STATUS_CLOSED;
+  const canEditDetails = existingTask ? (!isClosed || adminOverride) && canEditTaskDetails(existingTask) : canAssignTaskToPerson(byId("assignmentTaskOwner").value) || canAssignTasks();
+  const reportLockedByApproval = !!existingTask && taskProgressLockedAfterApproval(existingTask) && !adminOverride;
+  const canUpdateReport = existingTask ? (!isClosed || adminOverride) && !reportLockedByApproval && (adminOverride || canUpdateTaskProgress(existingTask) || canEditDetails) : canEditDetails;
+  const canUpdateCollaborators = existingTask ? (!isClosed || adminOverride) && !reportLockedByApproval && (canEditDetails || canUpdateTaskCollaborators(existingTask)) : canEditDetails;
+  const canEditQuality = (!!existingTask && adminOverride) && (!isClosed || adminOverride);
+  byId("assignmentTaskAssignerLabel").value = existingTask?.assignedByName || existingTask?.createdBy || (canAssignTasks() ? currentActorInfo().name : "");
+  byId("assignmentTaskForm")
+    .querySelectorAll("#assignmentTaskTitle, #assignmentTaskProjectId, #assignmentTaskOwner, #assignmentTaskCategory, #assignmentTaskStartDate, #assignmentTaskDue, #assignmentTaskDueTime, #assignmentTaskNote")
+    .forEach((input) => {
+      input.disabled = !canEditDetails;
+    });
+  byId("assignmentTaskCollaborator").disabled = !canUpdateCollaborators;
+  byId("assignmentTaskStatus").disabled = !canUpdateReport;
+  byId("assignmentTaskForm")
+    .querySelectorAll("#assignmentTaskProgress, #assignmentTaskAttachments")
+    .forEach((input) => {
+      input.disabled = !canUpdateReport;
+    });
+  const qualityInput = byId("assignmentTaskQualityPercent");
+  if (!taskCompletionIsApproved(existingTask) && !adminOverride) {
+    qualityInput.value = "";
+  }
+  qualityInput.disabled = !canEditQuality;
+  qualityInput.title = canEditQuality
+    ? "Admin có thể cập nhật đánh giá chất lượng và mọi dữ liệu công việc, kể cả khi công việc đang khóa."
+    : "Đánh giá chất lượng được nhập cùng kết quả Đạt tại màn hình Duyệt hoàn thành.";
+  const canRespondToAssignment = !!existingTask && (!isClosed || adminOverride) && !reportLockedByApproval && (adminOverride || canReportTask(existingTask));
+  const collaboratorProgressOnly = !!existingTask && !canEditDetails && canCollaborateTask(existingTask) && !canReportTask(existingTask);
+  const departmentManagementProgressOnly = !!existingTask && !canEditDetails && canManageDepartmentTaskProgress(existingTask) && !canReportTask(existingTask);
+  const progressOnly = collaboratorProgressOnly || departmentManagementProgressOnly;
+  byId("assignmentTaskResponseStatus").disabled = !canRespondToAssignment;
+  byId("assignmentTaskResponseNote").disabled = !(existingTask && (!isClosed || adminOverride) && !reportLockedByApproval && canUpdateReport);
+  byId("assignmentTaskResponseNoteLabel").textContent = progressOnly ? "Báo cáo tiến độ mới" : "Nội dung phản hồi / Báo cáo tiến độ";
+  byId("assignmentTaskResponseNote").placeholder = progressOnly
+    ? "Nhập nội dung báo cáo tiến độ mới. Mỗi lần lưu sẽ tạo một dòng lịch sử riêng."
+    : "Xác nhận nhận việc, lý do cần trao đổi hoặc báo cáo tiến độ thực hiện...";
+  if (reportLockedByApproval) {
+    const progressMeta = byId("assignmentTaskProgressMeta");
+    if (progressMeta) {
+      const baseText = progressMeta.dataset.baseText || progressMeta.textContent || "";
+      progressMeta.textContent = `${baseText ? `${baseText} ` : ""}Công việc đã được đánh giá hoàn thành là Đạt, báo cáo tiến độ đã khóa.`;
+    }
+  }
+  byId("assignmentTaskForm").querySelector("button[type='submit']").disabled = !canEditDetails && !canUpdateReport && !canEditQuality;
+  const closedOption = byId("assignmentTaskStatus").querySelector(`option[value="${TASK_STATUS_CLOSED}"]`);
+  if (closedOption) closedOption.disabled = !adminOverride;
+  byId("endAssignmentTask").classList.toggle("is-hidden", !canEndTaskAssignment(existingTask));
+  byId("endAssignmentTask").disabled = !canEndTaskAssignment(existingTask);
+}
+
+function populateAssignmentTaskForm(task) {
+  if (!task) return;
+  byId("assignmentTaskId").value = task.id;
+  byId("assignmentTaskTitle").value = task.title || "";
+  renderTaskProjectOptions();
+  byId("assignmentTaskProjectId").value = projectIdForTask(task);
+  byId("assignmentTaskOwner").value = task.ownerId || "";
+  byId("assignmentTaskCollaborator").value = task.collaboratorId || "";
+  renderPersonOptions();
+  byId("assignmentTaskOwner").value = task.ownerId || "";
+  byId("assignmentTaskCollaborator").value = task.collaboratorId || "";
+  updateTaskCategoryOptions(task.category, "assignmentTaskOwner", "assignmentTaskCategory");
+  byId("assignmentTaskStartDate").value = task.startDate || "";
+  byId("assignmentTaskDue").value = task.due || "";
+  byId("assignmentTaskDueTime").value = task.dueTime || "";
+  byId("assignmentTaskStatus").value = normalizeTaskStatus(task.status);
+  byId("assignmentTaskProgress").value = task.progress || 0;
+  byId("assignmentTaskQualityPercent").value = normalizeTaskQualityInput(task.qualityPercent);
+  byId("assignmentTaskNote").value = task.note || "";
+  byId("assignmentTaskAssignerLabel").value = task.assignedByName || task.createdBy || "";
+  byId("assignmentTaskResponseStatus").value = task.responseStatus || "";
+  byId("assignmentTaskResponseNote").value = !canEditTaskDetails(task) && canUpdateTaskProgress(task) && !taskHasQualityPercent(task) ? "" : task.responseNote || "";
+  updateAssignmentTaskResponseMeta(task);
+  byId("assignmentTaskAttachments").value = "";
+  assignmentAttachmentDraft = [...(task.attachments || [])];
+  renderAssignmentTaskAttachmentDraft();
+  updateAssignmentTaskFormLock(task);
+}
+
+function copiedTaskTitle(title) {
+  const value = String(title || "").trim();
+  return value ? `Bản sao - ${value}` : "Bản sao công việc";
+}
+
+function copyRegularTaskToForm(task) {
+  resetTaskForm();
+  byId("taskTitle").value = copiedTaskTitle(task.title);
+  byId("taskProjectId").value = projectIdForTask(task);
+  byId("taskOwner").value = task.ownerId || "";
+  updateTaskCollaboratorOptions(taskCollaboratorIds(task));
+  updateTaskCategoryOptions(task.category);
+  byId("taskWorkType").value = normalizeTaskWorkType(task);
+  byId("taskPriority").value = normalizeTaskPriority(task.priority);
+  byId("taskRecurrence").value = normalizeTaskRecurrence(task);
+  byId("taskStartDate").value = task.startDate || "";
+  byId("taskDue").value = task.due || "";
+  byId("taskDueTime").value = task.dueTime || "";
+  byId("taskStatus").value = TASK_STATUS_PREPARING;
+  byId("taskProgress").value = 0;
+  byId("taskQualityPercent").value = "";
+  byId("taskNote").value = task.note || "";
+  byId("taskFollowUpDate").value = "";
+  byId("taskBlockerStatus").value = "none";
+  byId("taskBlockerNote").value = "";
+  renderTaskDependencyOptions(taskDependencyIds(task));
+  taskAttachmentDraft = [];
+  byId("taskAttachments").value = "";
+  renderTaskAttachmentSelection();
+  updateTaskResponseMeta(null);
+  renderTaskAttachmentDraft();
+  updateTaskFormLock();
+  renderCustomFieldsForScope("tasks");
+  applyFieldCustomizations();
+  focusEditForm("taskForm", "taskTitle");
+}
+
+function copyAssignmentTaskToForm(task) {
+  resetAssignmentTaskForm();
+  renderTaskInboxDialog();
+  byId("taskInboxDialog").classList.remove("is-hidden");
+  byId("taskInboxDialog").setAttribute("aria-hidden", "false");
+  byId("assignmentTaskTitle").value = copiedTaskTitle(task.title);
+  byId("assignmentTaskProjectId").value = projectIdForTask(task);
+  byId("assignmentTaskOwner").value = task.ownerId || "";
+  byId("assignmentTaskCollaborator").value = task.collaboratorId || "";
+  updateTaskCategoryOptions(task.category, "assignmentTaskOwner", "assignmentTaskCategory");
+  byId("assignmentTaskStartDate").value = task.startDate || "";
+  byId("assignmentTaskDue").value = task.due || "";
+  byId("assignmentTaskDueTime").value = task.dueTime || "";
+  byId("assignmentTaskStatus").value = TASK_STATUS_PREPARING;
+  byId("assignmentTaskProgress").value = 0;
+  byId("assignmentTaskQualityPercent").value = "";
+  byId("assignmentTaskNote").value = task.note || "";
+  byId("assignmentTaskResponseStatus").value = "";
+  byId("assignmentTaskResponseNote").value = "";
+  assignmentAttachmentDraft = [];
+  byId("assignmentTaskAttachments").value = "";
+  updateAssignmentTaskResponseMeta(null);
+  renderAssignmentTaskAttachmentDraft();
+  updateAssignmentTaskFormLock();
+  byId("assignmentTaskTitle").scrollIntoView({ behavior: "smooth", block: "center" });
+  byId("assignmentTaskTitle").focus({ preventScroll: true });
+}
+
+function copyTaskToForm(task) {
+  if (!task || !canCopyTask(task)) return;
+  if (isAssignedTask(task)) {
+    copyAssignmentTaskToForm(task);
+    return;
+  }
+  copyRegularTaskToForm(task);
+}
+
+function resetAssignmentTaskForm() {
+  byId("assignmentTaskForm").reset();
+  byId("assignmentTaskId").value = "";
+  renderTaskProjectOptions();
+  byId("assignmentTaskProjectId").value = "";
+  byId("assignmentTaskProgress").value = 0;
+  byId("assignmentTaskQualityPercent").value = "";
+  byId("assignmentTaskStatus").value = TASK_STATUS_PREPARING;
+  byId("assignmentTaskStartDate").value = "";
+  byId("assignmentTaskDueTime").value = "";
+  byId("assignmentTaskAssignerLabel").value = canAssignTasks() ? currentActorInfo().name : "";
+  byId("assignmentTaskCollaborator").value = "";
+  byId("assignmentTaskResponseStatus").value = "";
+  byId("assignmentTaskResponseNote").value = "";
+  updateAssignmentTaskResponseMeta(null);
+  byId("assignmentTaskAttachments").value = "";
+  assignmentAttachmentDraft = [];
+  renderPersonOptions();
+  updateTaskCategoryOptions("", "assignmentTaskOwner", "assignmentTaskCategory");
+  renderAssignmentTaskAttachmentDraft();
+  updateAssignmentTaskFormLock();
+}
+
+function endAssignmentTask(taskId = byId("assignmentTaskId").value) {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || !canEndTaskAssignment(task)) return false;
+  if (!confirm("Kết thúc công việc này? Công việc sẽ được đóng lại và không còn hiện thông báo quá hạn.")) return false;
+  const timestamp = new Date().toISOString();
+  const actor = currentActorInfo();
+  const owner = personById(task.ownerId);
+  const previousStatus = normalizeTaskStatus(task.status);
+  const record = applyRecordAudit(
+    {
+      ...task,
+      status: TASK_STATUS_CLOSED,
+      closedAt: timestamp,
+      closedBy: actor.name,
+      closedById: actor.id,
+      progressReports: [
+        ...(task.progressReports || []),
+        {
+          id: uid("task-report"),
+          progress: Number(task.progress || 0),
+          status: TASK_STATUS_CLOSED,
+          previousStatus,
+          action: "Kết thúc công việc",
+          note: `Đóng công việc. Trạng thái trước đó: ${previousStatus}.`,
+          createdAt: timestamp,
+          createdById: actor.id,
+          createdBy: actor.name,
+        },
+      ],
+    },
+    task,
+  );
+  Object.assign(task, record);
+  logActivity({
+    action: "Kết thúc",
+    module: "Công việc",
+    targetType: "task",
+    targetId: task.id,
+    personId: task.ownerId,
+    departmentId: owner?.departmentId || "",
+    period: taskPeriod(task),
+    title: task.title,
+    details: `Đóng công việc được giao. Trạng thái trước đó: ${previousStatus}`,
+    score: `${formatScore(task.progress)}%`,
+  });
+  saveState();
+  populateAssignmentTaskForm(task);
+  renderTaskInbox();
+  renderTaskInboxDialog();
+  renderTaskBoard();
+  renderDashboard();
+  return true;
+}
+
+function endAssignmentTaskFromForm() {
+  endAssignmentTask();
 }
 
 function populateDepartmentEvaluationForm(evaluation) {
@@ -19426,8 +19843,19 @@ function openHistoryTimelineTarget(target) {
     clearTaskTimeFilter();
     renderTaskBoard();
     switchView("tasks");
-    if (task && canOpenTask(task)) {
-      openTaskEditForm(task.id, { focusId: canEditTaskDetails(task) ? "taskTitle" : "taskNote" });
+    if (task && isAssignedTask(task)) {
+      renderTaskInboxDialog();
+      byId("taskInboxDialog").classList.remove("is-hidden");
+      byId("taskInboxDialog").setAttribute("aria-hidden", "false");
+      if (canOpenTask(task)) {
+        populateAssignmentTaskForm(task);
+        const focusTarget = byId("assignmentTaskNote");
+        focusTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusTarget.focus({ preventScroll: true });
+      }
+    } else if (task && canOpenTask(task)) {
+      populateTaskForm(task);
+      focusEditForm("taskForm", canEditTaskDetails(task) ? "taskTitle" : "taskNote");
     } else {
       byId("taskBoard").scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -19687,15 +20115,6 @@ function renderAll(options = {}) {
   byId("evalPeriod").value = state.activePeriod;
   byId("deptEvalPeriod").value = state.activePeriod;
   renderActiveView(viewId, { animateDashboard: options.animateDashboard === true });
-  if (canManageGpmbWorkflows() && !byId("gpmbCaseManagerDialog")?.classList.contains("is-hidden")) {
-    const filter = byId("gpmbCaseWorkflowFilter");
-    const selectedWorkflowId = String(filter?.value || "");
-    if (filter) {
-      filter.innerHTML = `<option value="">Tất cả đợt GPMB</option>${gpmbCaseWorkflowOptions(selectedWorkflowId, false)}`;
-      filter.value = selectedWorkflowId;
-    }
-    renderGpmbCases();
-  }
   renderHelpSupportBadge();
   renderBirthdayCelebration();
   if (typeof checkCalendarReminders === "function") checkCalendarReminders();
@@ -20015,15 +20434,35 @@ async function submitEmployeeHandover(event) {
   }
 }
 
-function resetTaskForm(...args) {
-  const form = window.QldaFeatures?.get("tasks-form");
-  if (form) return form.resetTaskForm(...args);
-  taskFormGeneration++;
+function resetTaskForm() {
   calendarTaskSourceId = "";
-  taskAttachmentDraft = [];
   byId("taskForm").reset();
   byId("taskId").value = "";
+  renderTaskProjectOptions();
+  byId("taskProjectId").value = "";
+  byId("taskCollaborators").innerHTML = "";
+  setTaskOwnerPickerOpen(false);
+  setTaskCollaboratorPickerOpen(false);
+  renderPersonOptions();
+  byId("taskWorkType").value = TASK_WORK_TYPE_ROUTINE;
+  byId("taskRecurrence").value = TASK_RECURRENCE_NONE;
+  byId("taskPriority").value = TASK_PRIORITY_NORMAL;
+  byId("taskProgress").value = 0;
+  byId("taskQualityPercent").value = "";
+  byId("taskStatus").value = TASK_STATUS_PREPARING;
+  byId("taskStartDate").value = "";
+  byId("taskDueTime").value = "";
+  byId("taskFollowUpDate").value = "";
+  byId("taskBlockerStatus").value = "none";
+  byId("taskBlockerNote").value = "";
+  renderTaskDependencyOptions();
+  updateTaskResponseMeta(null);
   byId("taskAttachments").value = "";
+  renderTaskAttachmentSelection();
+  taskAttachmentDraft = [];
+  updateTaskCategoryOptions();
+  renderTaskAttachmentDraft();
+  updateTaskFormLock();
 }
 
 function resetEvaluationForm() {
@@ -20218,74 +20657,8 @@ document.querySelectorAll(".nav-item").forEach((button) => {
   button.addEventListener("click", () => switchView(button.dataset.view));
 });
 
-document.querySelector(".public-investment-hub-tabs")?.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-public-investment-workspace]");
-  if (!button) return;
-  setPublicInvestmentWorkspace(button.dataset.publicInvestmentWorkspace);
-});
-
-runWhenDocumentReady(() => {
-  const openButton = byId("openPublicInvestmentAppraisalForm");
-  if (!openButton) return;
-  openButton.onclick = (event) => {
-    event.preventDefault();
-    openPublicInvestmentAppraisalFormDialog();
-  };
-});
-byId("closePublicInvestmentAppraisalForm")?.addEventListener("click", closePublicInvestmentAppraisalFormDialog);
-byId("publicInvestmentAppraisalDialog")?.addEventListener("click", (event) => {
-  if (event.target === byId("publicInvestmentAppraisalDialog")) closePublicInvestmentAppraisalFormDialog();
-});
-byId("publicInvestmentAppraisalForm")?.addEventListener("submit", (event) => {
-  event.preventDefault();
-  savePublicInvestmentAppraisal();
-});
-byId("resetPublicInvestmentAppraisal")?.addEventListener("click", () => {
-  publicInvestmentAppraisalSelectOptions();
-  resetPublicInvestmentAppraisalForm();
-});
-byId("printPublicInvestmentAppraisal")?.addEventListener("click", () => printPublicInvestmentAppraisalReport(byId("publicInvestmentAppraisalId")?.value));
-byId("publicInvestmentAppraisalProjectId")?.addEventListener("change", (event) => renderPublicInvestmentAppraisalTaskOptions(event.target.value, ""));
-byId("addPublicInvestmentAppraisalOpinion")?.addEventListener("click", () => {
-  collectPublicInvestmentAppraisalOpinionDrafts();
-  const unit = byId("publicInvestmentAppraisalOpinionUnit").value.trim();
-  const personId = byId("publicInvestmentAppraisalOpinionPerson").value;
-  const dueDate = byId("publicInvestmentAppraisalOpinionDue").value;
-  if (!unit && !personId) {
-    showSystemToast("Chưa đủ thông tin", "Nhập đơn vị hoặc chọn người cần lấy ý kiến.", { tone: "warning" });
-    return;
-  }
-  publicInvestmentAppraisalOpinionDrafts.push({ id: `appraisal-opinion-${crypto.randomUUID?.() || Date.now()}`, unit, personId, dueDate, status: "pending", response: "", requestedAt: new Date().toISOString(), respondedAt: "" });
-  byId("publicInvestmentAppraisalOpinionUnit").value = "";
-  byId("publicInvestmentAppraisalOpinionPerson").value = "";
-  byId("publicInvestmentAppraisalOpinionDue").value = "";
-  renderPublicInvestmentAppraisalOpinions();
-});
-byId("publicInvestmentAppraisalOpinionList")?.addEventListener("click", (event) => {
-  const removeButton = event.target.closest("[data-appraisal-opinion-remove]");
-  if (!removeButton) return;
-  collectPublicInvestmentAppraisalOpinionDrafts();
-  publicInvestmentAppraisalOpinionDrafts = publicInvestmentAppraisalOpinionDrafts.filter((item) => item.id !== removeButton.dataset.appraisalOpinionRemove);
-  renderPublicInvestmentAppraisalOpinions();
-});
-byId("publicInvestmentAppraisalList")?.addEventListener("click", (event) => {
-  const openButton = event.target.closest("[data-appraisal-open]");
-  if (openButton) return openPublicInvestmentAppraisalFormDialog(openButton.dataset.appraisalOpen);
-  const printButton = event.target.closest("[data-appraisal-print]");
-  if (printButton) return printPublicInvestmentAppraisalReport(printButton.dataset.appraisalPrint);
-  const deleteButton = event.target.closest("[data-appraisal-delete]");
-  if (deleteButton) deletePublicInvestmentAppraisal(deleteButton.dataset.appraisalDelete);
-});
-["publicInvestmentAppraisalSearch", "publicInvestmentAppraisalStageFilter", "publicInvestmentAppraisalStatusFilter"].forEach((id) => {
-  byId(id)?.addEventListener(id.endsWith("Search") ? "input" : "change", renderPublicInvestmentAppraisals);
-});
-
 byId("openGpmbWorkflowManager")?.addEventListener("click", openGpmbWorkflowManagerDialog);
 byId("closeGpmbWorkflowManager")?.addEventListener("click", closeGpmbWorkflowManagerDialog);
-byId("openGpmbCaseManager")?.addEventListener("click", () => {
-  closeGpmbWorkflowManagerDialog();
-  openGpmbCaseManagerDialog();
-});
 byId("openGpmbWorkflowCreate")?.addEventListener("click", openGpmbWorkflowCreateDialog);
 byId("closeGpmbWorkflowCreate")?.addEventListener("click", closeGpmbWorkflowCreateDialog);
 byId("resetGpmbWorkflowCreate")?.addEventListener("click", resetGpmbWorkflowCreateForm);
@@ -20326,34 +20699,6 @@ byId("gpmbWorkflowDetailForm")?.addEventListener("submit", (event) => {
   event.preventDefault();
   saveGpmbWorkflowDetail();
 });
-byId("closeGpmbCaseManager")?.addEventListener("click", closeGpmbCaseManagerDialog);
-byId("openGpmbCaseCreate")?.addEventListener("click", () => openGpmbCaseFormDialog());
-byId("closeGpmbCaseForm")?.addEventListener("click", closeGpmbCaseFormDialog);
-byId("cancelGpmbCaseForm")?.addEventListener("click", closeGpmbCaseFormDialog);
-byId("gpmbCaseManagerDialog")?.addEventListener("click", (event) => {
-  if (event.target === byId("gpmbCaseManagerDialog")) closeGpmbCaseManagerDialog();
-});
-byId("gpmbCaseFormDialog")?.addEventListener("click", (event) => {
-  if (event.target === byId("gpmbCaseFormDialog")) closeGpmbCaseFormDialog();
-});
-byId("gpmbCaseWorkflowId")?.addEventListener("change", () => renderGpmbCaseFormSteps());
-byId("gpmbCaseForm")?.addEventListener("submit", (event) => {
-  event.preventDefault();
-  saveGpmbCase();
-});
-["gpmbCaseWorkflowFilter", "gpmbCaseStatusFilter"].forEach((id) => {
-  byId(id)?.addEventListener("change", renderGpmbCases);
-});
-byId("gpmbCaseSearch")?.addEventListener("input", debounce(renderGpmbCases, 120));
-byId("gpmbCaseList")?.addEventListener("click", (event) => {
-  const deleteButton = event.target.closest("[data-delete-gpmb-case]");
-  if (deleteButton) {
-    deleteGpmbCase(deleteButton.dataset.deleteGpmbCase);
-    return;
-  }
-  const editButton = event.target.closest("[data-edit-gpmb-case]");
-  if (editButton) openGpmbCaseFormDialog(editButton.dataset.editGpmbCase);
-});
 byId("openGpmbWorkflowCurrentTask")?.addEventListener("click", () => {
   const workflow = gpmbWorkflowById(byId("gpmbWorkflowDetailId")?.value);
   const taskId = gpmbWorkflowCurrentStep(workflow)?.taskId;
@@ -20362,12 +20707,6 @@ byId("openGpmbWorkflowCurrentTask")?.addEventListener("click", () => {
   openTaskDetailDialog(taskId);
 });
 byId("gpmbWorkflowList")?.addEventListener("click", (event) => {
-  const casesButton = event.target.closest("[data-open-gpmb-cases-workflow]");
-  if (casesButton) {
-    closeGpmbWorkflowManagerDialog();
-    openGpmbCaseManagerDialog(casesButton.dataset.openGpmbCasesWorkflow);
-    return;
-  }
   const editWorkflowButton = event.target.closest("[data-edit-gpmb-workflow]");
   if (editWorkflowButton) {
     openGpmbWorkflowEditDialog(editWorkflowButton.dataset.editGpmbWorkflow);
@@ -21820,11 +22159,545 @@ byId("peopleTable").addEventListener("click", (event) => {
   if (handoverId && canManageEmployeeHandover()) openEmployeeHandoverDialog(handoverId);
 });
 
-async function saveTaskRecord(...args) {
-  return runTaskFeature("tasks-editor", "saveTaskRecord", args);
+async function saveTaskRecord(record, fileInput, draftAttachments, responseStatus, responseNote, progressReportNote, resetCallback, forceProgressReport = false) {
+  const index = state.tasks.findIndex((item) => item.id === record.id);
+  const existingTask = index >= 0 ? state.tasks[index] : null;
+  const adminOverride = isAdmin();
+  let uploadedAttachments = [];
+  try {
+    uploadedAttachments = await readTaskAttachmentFiles(fileInput.files);
+  } catch (error) {
+    alert(error.message || "Không thể đọc hồ sơ đính kèm. Vui lòng thử lại.");
+    return false;
+  }
+  const preparedRecord = {
+    ...record,
+    attachments: [...draftAttachments, ...uploadedAttachments],
+    customFields: collectCustomFieldValues("tasks", existingTask?.customFields),
+  };
+  preparedRecord.priority = normalizeTaskPriority(preparedRecord.priority);
+  preparedRecord.blockerStatus = normalizeTaskBlockerStatus(preparedRecord.blockerStatus);
+  preparedRecord.blockerNote = String(preparedRecord.blockerNote || "").trim();
+  preparedRecord.followUpDate = String(preparedRecord.followUpDate || "");
+  [
+    "deadlineExtensionStatus",
+    "deadlineExtensionRequestedDue",
+    "deadlineExtensionOriginalDue",
+    "deadlineExtensionReason",
+    "deadlineExtensionRequestedAt",
+    "deadlineExtensionRequestedById",
+    "deadlineExtensionRequestedByName",
+    "deadlineExtensionReviewedAt",
+    "deadlineExtensionReviewedById",
+    "deadlineExtensionReviewedByName",
+    "deadlineExtensionReviewNote",
+  ].forEach((field) => {
+    if (existingTask) preparedRecord[field] = existingTask[field] || "";
+  });
+  preparedRecord.dependencyIds = taskDependencyIds(preparedRecord).filter((id) => id !== preparedRecord.id);
+  const progressOnlyUpdate = !!existingTask && !canEditTaskDetails(existingTask) && canUpdateTaskProgress(existingTask);
+  if (progressOnlyUpdate) {
+    // A collaborator receives a filtered personnel list from the server. Preserve
+    // immutable task details instead of relying on disabled form controls.
+    preparedRecord.ownerId = existingTask.ownerId;
+    preparedRecord.projectId = projectIdForTask(existingTask);
+  }
+  const selectedProject = projectById(preparedRecord.projectId);
+  if (preparedRecord.projectId && !selectedProject) {
+    alert("Danh mục dự án đã chọn không còn tồn tại. Vui lòng chọn lại.");
+    return false;
+  }
+  if (!selectedProject) {
+    alert("Vui lòng chọn Danh mục dự án trước khi lưu công việc.");
+    return false;
+  }
+  if (!preparedRecord.startDate) {
+    alert("Vui lòng nhập Ngày bắt đầu trước khi lưu công việc.");
+    return false;
+  }
+  preparedRecord.projectId = selectedProject?.id || "";
+  preparedRecord.projectName = selectedProject?.name || "";
+  const recordKind = existingTask ? normalizeTaskKind(existingTask) : normalizeTaskKind(preparedRecord.kind || TASK_KIND_REGULAR);
+  preparedRecord.kind = recordKind;
+  if (recordKind === TASK_KIND_REGULAR) {
+    preparedRecord.workType = normalizeTaskWorkType(preparedRecord);
+    preparedRecord.recurrence = normalizeTaskRecurrence(preparedRecord);
+    preparedRecord.collaboratorIds = taskCollaboratorIds(preparedRecord).filter((id) => id !== preparedRecord.ownerId);
+    preparedRecord.collaboratorId = "";
+    if (preparedRecord.recurrence === TASK_RECURRENCE_NONE) {
+      preparedRecord.recurrenceSourceId = "";
+      preparedRecord.recurrenceSeriesId = "";
+      preparedRecord.recurrenceAnchorDue = "";
+      preparedRecord.recurrenceAnchorDay = "";
+    } else if (existingTask?.recurrenceSourceId) {
+      preparedRecord.recurrenceSourceId = existingTask.recurrenceSourceId;
+      preparedRecord.recurrenceSeriesId = existingTask.recurrenceSeriesId || existingTask.recurrenceSourceId;
+      preparedRecord.recurrenceAnchorDue = existingTask.recurrenceAnchorDue || existingTask.due;
+      preparedRecord.recurrenceAnchorDay = existingTask.recurrenceAnchorDay || Number(existingTask.due?.slice(8, 10)) || "";
+    } else {
+      preparedRecord.recurrenceSourceId = "";
+      preparedRecord.recurrenceSeriesId = existingTask?.recurrenceSeriesId || preparedRecord.id;
+      preparedRecord.recurrenceAnchorDue = preparedRecord.due;
+      preparedRecord.recurrenceAnchorDay = Number(preparedRecord.due?.slice(8, 10)) || "";
+    }
+  } else {
+    preparedRecord.collaboratorIds = [];
+    preparedRecord.workType = "";
+    preparedRecord.recurrence = TASK_RECURRENCE_NONE;
+    preparedRecord.recurrenceSourceId = "";
+    preparedRecord.recurrenceSeriesId = "";
+    preparedRecord.recurrenceAnchorDue = "";
+    preparedRecord.recurrenceAnchorDay = "";
+  }
+  const canEditDetails = existingTask
+    ? canEditTaskDetails(existingTask)
+    : recordKind === TASK_KIND_ASSIGNED
+      ? canAssignTaskToPerson(preparedRecord.ownerId)
+      : canCreateRegularTaskForPerson(preparedRecord.ownerId);
+  const reportLockedByApproval = !!existingTask && taskProgressLockedAfterApproval(existingTask) && !adminOverride;
+  const canUpdateReport = existingTask ? !reportLockedByApproval && (adminOverride || canUpdateTaskProgress(existingTask)) : false;
+  const canUpdateCollaborators = !!existingTask && !reportLockedByApproval && (canEditDetails || canUpdateTaskCollaborators(existingTask));
+  if (reportLockedByApproval) {
+    preparedRecord.status = existingTask.status;
+    preparedRecord.progress = existingTask.progress;
+    preparedRecord.attachments = existingTask.attachments || [];
+    preparedRecord.note = existingTask.note || "";
+  }
+  if (existingTask && !canUpdateCollaborators) {
+    if (recordKind === TASK_KIND_REGULAR) {
+      preparedRecord.collaboratorIds = taskCollaboratorIds(existingTask);
+      preparedRecord.collaboratorId = "";
+    } else {
+      preparedRecord.collaboratorIds = [];
+      preparedRecord.collaboratorId = existingTask.collaboratorId || "";
+    }
+  }
+  const submittedQuality = normalizeTaskQualityInput(preparedRecord.qualityPercent);
+  const priorQuality = existingTask ? normalizeTaskQualityInput(existingTask.qualityPercent) : "";
+  const nextStatusForQuality = normalizeTaskStatus(preparedRecord.status);
+  const canEditQuality = !!existingTask && adminOverride;
+  const nextQuality = adminOverride
+    ? (canEditQuality ? submittedQuality : priorQuality)
+    : nextStatusForQuality === TASK_STATUS_COMPLETED && taskCompletionIsApproved(existingTask)
+      ? (canEditQuality ? submittedQuality : priorQuality)
+      : "";
+  const qualityChanged = String(nextQuality) !== String(priorQuality);
+  const qualityAssessmentChanged = qualityChanged && (nextStatusForQuality === TASK_STATUS_COMPLETED || adminOverride);
+  preparedRecord.qualityPercent = nextQuality;
+  if (!canEditDetails && !canUpdateReport && !canEditQuality) {
+    alert("Tài khoản hiện tại không có quyền lưu hoặc cập nhật công việc này.");
+    return false;
+  }
+  if (!existingTask && !canEditDetails) {
+    alert("Tài khoản hiện tại không có quyền tạo loại công việc này.");
+    return false;
+  }
+  if (recordKind === TASK_KIND_ASSIGNED && canEditDetails && !isAdmin() && !canAssignTaskToPerson(preparedRecord.ownerId)) {
+    alert("Tài khoản hiện tại chỉ được giao việc trong phạm vi phân quyền.");
+    return false;
+  }
+  if (recordKind === TASK_KIND_ASSIGNED && normalizeTaskStatus(preparedRecord.status) === TASK_STATUS_CLOSED && !adminOverride && (!existingTask || !canEndTaskAssignment(existingTask))) {
+    alert("Chỉ người giao việc mới được kết thúc công việc này.");
+    return false;
+  }
+  if (recordKind === TASK_KIND_REGULAR && canEditDetails && !isAdmin() && !canCreateRegularTaskForPerson(preparedRecord.ownerId)) {
+    alert("Tài khoản hiện tại chỉ được tạo/sửa công việc thường kỳ trong phạm vi được xem.");
+    return false;
+  }
+  let deadlineExtensionRequest = false;
+  if (existingTask) {
+    const requestedDue = String(preparedRecord.followUpDate || "");
+    const exceedsCurrentDue = Boolean(requestedDue && requestedDue > String(existingTask.due || ""));
+    if (taskDeadlineExtensionPending(existingTask)) {
+      preparedRecord.followUpDate = existingTask.followUpDate || "";
+      [
+        "deadlineExtensionStatus", "deadlineExtensionRequestedDue", "deadlineExtensionOriginalDue",
+        "deadlineExtensionReason", "deadlineExtensionRequestedAt", "deadlineExtensionRequestedById",
+        "deadlineExtensionRequestedByName", "deadlineExtensionReviewedAt", "deadlineExtensionReviewedById",
+        "deadlineExtensionReviewedByName", "deadlineExtensionReviewNote",
+      ].forEach((field) => { preparedRecord[field] = existingTask[field] || ""; });
+    } else if (exceedsCurrentDue && isGpmbWorkflowTask(existingTask)) {
+      if (requestedDue !== String(existingTask.followUpDate || "")) {
+        alert("Công việc GPMB phải điều chỉnh hạn trong Quản lý GPMB để đồng bộ với quy trình.");
+        return false;
+      }
+    } else if (exceedsCurrentDue) {
+      const reason = String(byId("taskBlockerNote").value || "").trim();
+      const requestAlreadyMatches = existingTask.deadlineExtensionStatus === "rejected"
+        && existingTask.deadlineExtensionRequestedDue === requestedDue
+        && String(existingTask.deadlineExtensionReason || "").trim() === reason;
+      if (!requestAlreadyMatches) {
+        if (reason.length < 10) {
+          alert("Nhập căn cứ đề nghị gia hạn trong trường Nội dung trở ngại / đề nghị hỗ trợ (ít nhất 10 ký tự) trước khi lưu.");
+          byId("taskBlockerNote").focus();
+          return false;
+        }
+        if (!await ensureTaskDeadlineExtensionReviewSupported()) return false;
+        const actor = currentActorInfo();
+        preparedRecord.deadlineExtensionStatus = "pending";
+        preparedRecord.deadlineExtensionRequestedDue = requestedDue;
+        preparedRecord.deadlineExtensionOriginalDue = String(existingTask.due || "");
+        preparedRecord.deadlineExtensionReason = reason;
+        preparedRecord.deadlineExtensionRequestedAt = new Date().toISOString();
+        preparedRecord.deadlineExtensionRequestedById = actor.id;
+        preparedRecord.deadlineExtensionRequestedByName = actor.name;
+        deadlineExtensionRequest = true;
+      }
+    }
+  }
+  const timestamp = new Date().toISOString();
+  const actor = currentActorInfo();
+  const ownerChanged = existingTask && existingTask.ownerId !== preparedRecord.ownerId;
+  const collaboratorsChanged = !!existingTask && (
+    (existingTask.collaboratorId || "") !== (preparedRecord.collaboratorId || "") ||
+    !samePersonIdList(taskCollaboratorIds(existingTask), taskCollaboratorIds(preparedRecord))
+  );
+  const detailsChanged =
+    !existingTask ||
+    ownerChanged ||
+    normalizeTaskKind(existingTask) !== recordKind ||
+    existingTask.title !== preparedRecord.title ||
+    projectIdForTask(existingTask) !== (preparedRecord.projectId || "") ||
+    (existingTask.projectName || "") !== (preparedRecord.projectName || "") ||
+    collaboratorsChanged ||
+    existingTask.category !== preparedRecord.category ||
+    normalizeTaskWorkType(existingTask) !== preparedRecord.workType ||
+    normalizeTaskPriority(existingTask.priority) !== preparedRecord.priority ||
+    normalizeTaskRecurrence(existingTask) !== preparedRecord.recurrence ||
+    (existingTask.startDate || "") !== (preparedRecord.startDate || "") ||
+    existingTask.due !== preparedRecord.due ||
+    (existingTask.dueTime || "") !== (preparedRecord.dueTime || "") ||
+    !samePersonIdList(taskDependencyIds(existingTask), preparedRecord.dependencyIds) ||
+    (existingTask.note || "") !== preparedRecord.note;
+
+  let mergedRecord = canEditDetails
+    ? {
+        ...existingTask,
+        ...preparedRecord,
+        progressReports: existingTask?.progressReports || [],
+      }
+    : canUpdateReport
+      ? {
+          ...existingTask,
+          status: preparedRecord.status,
+          progress: preparedRecord.progress,
+          attachments: preparedRecord.attachments,
+          followUpDate: preparedRecord.followUpDate,
+          deadlineExtensionStatus: preparedRecord.deadlineExtensionStatus || "",
+          deadlineExtensionRequestedDue: preparedRecord.deadlineExtensionRequestedDue || "",
+          deadlineExtensionOriginalDue: preparedRecord.deadlineExtensionOriginalDue || "",
+          deadlineExtensionReason: preparedRecord.deadlineExtensionReason || "",
+          deadlineExtensionRequestedAt: preparedRecord.deadlineExtensionRequestedAt || "",
+          deadlineExtensionRequestedById: preparedRecord.deadlineExtensionRequestedById || "",
+          deadlineExtensionRequestedByName: preparedRecord.deadlineExtensionRequestedByName || "",
+          deadlineExtensionReviewedAt: preparedRecord.deadlineExtensionReviewedAt || "",
+          deadlineExtensionReviewedById: preparedRecord.deadlineExtensionReviewedById || "",
+          deadlineExtensionReviewedByName: preparedRecord.deadlineExtensionReviewedByName || "",
+          deadlineExtensionReviewNote: preparedRecord.deadlineExtensionReviewNote || "",
+          blockerStatus: preparedRecord.blockerStatus,
+          blockerNote: preparedRecord.blockerNote,
+        }
+      : {
+          ...existingTask,
+        };
+  if (!canEditDetails && canUpdateCollaborators) {
+    if (recordKind === TASK_KIND_REGULAR) {
+      mergedRecord.collaboratorIds = taskCollaboratorIds(preparedRecord);
+      mergedRecord.collaboratorId = "";
+    } else {
+      mergedRecord.collaboratorIds = [];
+      mergedRecord.collaboratorId = preparedRecord.collaboratorId || "";
+    }
+  }
+  mergedRecord.qualityPercent = nextQuality;
+  const completionResubmitted = nextStatusForQuality === TASK_STATUS_COMPLETED && (
+    !existingTask ||
+    normalizeTaskStatus(existingTask.status) !== TASK_STATUS_COMPLETED ||
+    taskCompletionReviewStatus(existingTask) === "failed"
+  );
+  if (completionResubmitted) {
+    mergedRecord.completionReviewStatus = "pending";
+    mergedRecord.completionReviewedAt = "";
+    mergedRecord.completionReviewedById = "";
+    mergedRecord.completionReviewedByName = "";
+    mergedRecord.completionReviewNote = "";
+    mergedRecord.lateCompletion = false;
+    if (!adminOverride) mergedRecord.qualityPercent = "";
+    mergedRecord.qualityAssessedAt = "";
+    mergedRecord.qualityAssessedById = "";
+    mergedRecord.qualityAssessedByName = "";
+  } else if (nextStatusForQuality !== TASK_STATUS_COMPLETED) {
+    mergedRecord.completionReviewStatus = "";
+    mergedRecord.completionReviewedAt = "";
+    mergedRecord.completionReviewedById = "";
+    mergedRecord.completionReviewedByName = "";
+    mergedRecord.completionReviewNote = "";
+    mergedRecord.lateCompletion = false;
+  } else if (!mergedRecord.completionReviewStatus) {
+    mergedRecord.completionReviewStatus = taskCompletionReviewStatus(existingTask);
+  }
+  if (nextStatusForQuality !== TASK_STATUS_COMPLETED && !adminOverride) {
+    mergedRecord.qualityAssessedAt = "";
+    mergedRecord.qualityAssessedById = "";
+    mergedRecord.qualityAssessedByName = "";
+  } else if (qualityChanged) {
+    mergedRecord.qualityAssessedAt = timestamp;
+    mergedRecord.qualityAssessedById = actor.id;
+    mergedRecord.qualityAssessedByName = actor.name;
+  }
+  if (existingTask && !adminOverride && canUpdateReport && !sharedSyncSupportsTaskProgressLifecycle()) {
+    preserveLegacyTaskProgressLifecycle(mergedRecord, existingTask);
+  }
+
+  if (recordKind === TASK_KIND_ASSIGNED && canEditDetails) {
+    mergedRecord.assignedById = detailsChanged ? actor.id : existingTask?.assignedById || actor.id;
+    mergedRecord.assignedByName = detailsChanged ? actor.name : existingTask?.assignedByName || actor.name;
+    mergedRecord.assignedAt = detailsChanged ? timestamp : existingTask?.assignedAt || timestamp;
+    mergedRecord.responseStatus = ownerChanged ? "" : existingTask?.responseStatus || "";
+    mergedRecord.responseNote = ownerChanged ? "" : existingTask?.responseNote || "";
+    mergedRecord.responseAt = ownerChanged ? "" : existingTask?.responseAt || "";
+    mergedRecord.responseById = ownerChanged ? "" : existingTask?.responseById || "";
+    mergedRecord.responseByName = ownerChanged ? "" : existingTask?.responseByName || "";
+  }
+
+  if (recordKind === TASK_KIND_REGULAR && canEditDetails) {
+    mergedRecord.assignedById = "";
+    mergedRecord.assignedByName = "";
+    mergedRecord.assignedAt = "";
+    mergedRecord.responseStatus = "";
+    mergedRecord.responseNote = "";
+    mergedRecord.responseAt = "";
+    mergedRecord.responseById = "";
+    mergedRecord.responseByName = "";
+  }
+
+  if (existingTask && canUpdateReport && recordKind === TASK_KIND_ASSIGNED && (canReportTask(existingTask) || canEditDetails)) {
+    const responseNoteText = String(responseNote || "").trim();
+    const nextResponseNote = responseNoteText || existingTask.responseNote || "";
+    const changedResponse = responseStatus !== (existingTask.responseStatus || "") || (!!responseNoteText && responseNoteText !== (existingTask.responseNote || ""));
+    mergedRecord = {
+      ...mergedRecord,
+      responseStatus,
+      responseNote: nextResponseNote,
+      responseAt: changedResponse && (responseStatus || responseNoteText) ? timestamp : existingTask.responseAt || "",
+      responseById: changedResponse && (responseStatus || responseNoteText) ? actor.id : existingTask.responseById || "",
+      responseByName: changedResponse && (responseStatus || responseNoteText) ? actor.name : existingTask.responseByName || "",
+    };
+  }
+
+  if (normalizeTaskStatus(mergedRecord.status) === TASK_STATUS_COMPLETED) {
+    // A completed task is always a fully completed task; this also repairs
+    // legacy records that were marked completed while their progress was 0%.
+    mergedRecord.progress = 100;
+  }
+
+  const previousStatus = normalizeTaskStatus(existingTask?.status);
+  const nextStatus = normalizeTaskStatus(mergedRecord.status);
+  const previousComputedStatus = existingTask ? getDueStatus(existingTask) : previousStatus;
+  const nextComputedStatus = getDueStatus(mergedRecord);
+  const progressChanged = existingTask && Number(existingTask.progress || 0) !== Number(mergedRecord.progress || 0);
+  const statusChanged = existingTask && (previousStatus !== nextStatus || previousComputedStatus !== nextComputedStatus);
+  const progressReportNoteText = String(progressReportNote || "").trim();
+  const shouldAppendProgressNote = !!progressReportNoteText && (forceProgressReport || !canEditDetails || progressReportNoteText !== (existingTask?.note || ""));
+  const updateChangeLabels = existingTask ? taskUpdateChangeLabels(existingTask, mergedRecord) : [];
+  const hasTaskUpdate = updateChangeLabels.length > 0 || deadlineExtensionRequest;
+  if ((existingTask && !reportLockedByApproval && (canUpdateReport || canEditDetails)) && (shouldAppendProgressNote || hasTaskUpdate)) {
+    const updateAction = deadlineExtensionRequest
+      ? `Đề nghị gia hạn hạn hoàn thành đến ${formatDate(mergedRecord.deadlineExtensionRequestedDue)}`
+      : statusChanged
+      ? "Chuyển trạng thái công việc"
+      : qualityChanged
+        ? "Cập nhật đánh giá chất lượng"
+        : collaboratorsChanged
+          ? "Cập nhật người phối hợp"
+          : progressChanged || shouldAppendProgressNote
+            ? "Cập nhật tiến độ công việc"
+            : "Cập nhật thông tin công việc";
+    const updateNote = deadlineExtensionRequest
+      ? `Lý do đề nghị: ${mergedRecord.deadlineExtensionReason}${shouldAppendProgressNote ? ` · Báo cáo tiến độ: ${progressReportNoteText}` : ""}`
+      : shouldAppendProgressNote
+      ? progressReportNoteText
+      : hasTaskUpdate
+        ? `Đã thay đổi: ${updateChangeLabels.join(", ")}.`
+        : "Cập nhật công việc.";
+    mergedRecord.progressReports = [
+      ...(mergedRecord.progressReports || []),
+      {
+        id: uid("task-report"),
+        ...(deadlineExtensionRequest ? { type: "deadline-extension-request" } : {}),
+        progress: mergedRecord.progress,
+        status: nextStatus,
+        previousStatus,
+        action: updateAction,
+        note: updateNote,
+        createdAt: timestamp,
+        createdById: actor.id,
+        createdBy: actor.name,
+      },
+    ];
+  }
+
+  if (nextStatus === "Hoàn thành" && previousStatus !== "Hoàn thành") {
+    mergedRecord.completedAt = timestamp;
+    mergedRecord.completedById = actor.id;
+    mergedRecord.completedByName = actor.name;
+  } else if (nextStatus !== "Hoàn thành") {
+    mergedRecord.completedAt = "";
+    mergedRecord.completedById = "";
+    mergedRecord.completedByName = "";
+  }
+
+  const totalAttachmentSize = mergedRecord.attachments.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
+  if (totalAttachmentSize > MAX_TASK_ATTACHMENT_TOTAL_BYTES) {
+    alert("Tổng dung lượng hồ sơ đính kèm của một công việc không được vượt quá 5MB.");
+    return false;
+  }
+  const previousTasks = state.tasks;
+  const previousActivityLog = state.activityLog;
+  const previousEvaluations = state.evaluations;
+  const auditedRecord = applyTaskRecordAudit(mergedRecord, existingTask);
+  state.tasks = index >= 0 ? state.tasks.map((item) => (item.id === preparedRecord.id ? auditedRecord : item)) : [...state.tasks, auditedRecord];
+  syncPersonalEvaluationTaskScoresForTask(auditedRecord, existingTask);
+  const owner = personById(auditedRecord.ownerId);
+  const collaboratorNames = taskCollaboratorNames(auditedRecord);
+  const collaboratorMeta = collaboratorNames.length ? ` · phối hợp ${collaboratorNames.join(", ")}` : "";
+  const projectMeta = auditedRecord.projectName ? ` · dự án ${auditedRecord.projectName}` : "";
+  const action = !existingTask
+    ? recordKind === TASK_KIND_ASSIGNED
+      ? "Giao việc"
+      : "Tạo"
+    : canEditDetails && detailsChanged
+      ? recordKind === TASK_KIND_ASSIGNED
+        ? "Cập nhật giao việc"
+        : "Cập nhật thường kỳ"
+      : updateChangeLabels.length
+        ? "Cập nhật công việc"
+      : collaboratorsChanged
+        ? "Cập nhật người phối hợp"
+      : qualityAssessmentChanged
+        ? "Đánh giá chất lượng"
+      : recordKind === TASK_KIND_ASSIGNED
+        ? "Phản hồi/Báo cáo"
+        : "Cập nhật tiến độ";
+  logActivity({
+    action,
+    module: "Công việc",
+    targetType: "task",
+    targetId: preparedRecord.id,
+    personId: auditedRecord.ownerId,
+    departmentId: owner?.departmentId || "",
+    period: taskPeriod(auditedRecord),
+    title: auditedRecord.title,
+    details: `${taskKindLabels[recordKind]}${recordKind === TASK_KIND_REGULAR ? ` · ${taskWorkMeta(auditedRecord)}` : ""}${projectMeta} · ${taskOwnerName(auditedRecord, "Chưa rõ người nhận")}${collaboratorMeta} · ${normalizeTaskStatus(auditedRecord.status)} · hoàn thành ${formatTaskDeadline(auditedRecord) || "chưa có"}${taskHasQualityPercent(auditedRecord) ? ` · chất lượng ${formatScore(taskQualityPercentValue(auditedRecord))}%` : ""}`,
+    score: taskHasQualityPercent(auditedRecord)
+      ? `Tiến độ ${formatScore(auditedRecord.progress)}% · Chất lượng ${formatScore(taskQualityPercentValue(auditedRecord))}%`
+      : `${formatScore(auditedRecord.progress)}%`,
+  });
+  try {
+    saveState();
+  } catch {
+    state.tasks = previousTasks;
+    state.activityLog = previousActivityLog;
+    state.evaluations = previousEvaluations;
+    alert("Không thể lưu hồ sơ đính kèm vì dung lượng dữ liệu trình duyệt đã đầy. Vui lòng giảm số lượng hoặc dung lượng tệp.");
+    return false;
+  }
+  resetCallback();
+  renderAll();
+  return true;
 }
 
+byId("taskForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const taskId = byId("taskId").value || uid("task");
+  const existingTask = state.tasks.find((task) => task.id === taskId);
+  const progressReportOnly = taskDetailInlineEditor?.taskId === taskId && taskDetailInlineEditor.progressReportOnly;
+  const taskNote = byId("taskNote").value.trim();
+  const preserveExistingOwner = !!existingTask && !canEditTaskDetails(existingTask);
+  const ownerId = preserveExistingOwner ? String(existingTask.ownerId || "") : byId("taskOwner").value;
+  if (!ownerId) {
+    alert("Chọn Người thực hiện trước khi lưu công việc.");
+    setTaskOwnerPickerOpen(true);
+    return;
+  }
+  const saved = await saveTaskRecord(
+    {
+      id: taskId,
+      kind: TASK_KIND_REGULAR,
+      sourceCalendarEventId: existingTask?.sourceCalendarEventId || calendarTaskSourceId || "",
+      title: byId("taskTitle").value.trim(),
+      projectId: byId("taskProjectId").value,
+      ownerId,
+      collaboratorIds: selectedTaskCollaboratorIds(),
+      category: byId("taskCategory").value,
+      workType: byId("taskWorkType").value,
+      priority: byId("taskPriority").value,
+      recurrence: byId("taskRecurrence").value,
+      startDate: byId("taskStartDate").value,
+      due: byId("taskDue").value,
+      dueTime: byId("taskDueTime").value,
+      status: normalizeTaskStatus(byId("taskStatus").value),
+      progress: clamp(byId("taskProgress").value, 0, 100),
+      qualityPercent: normalizeTaskQualityInput(byId("taskQualityPercent").value),
+      note: progressReportOnly && existingTask ? existingTask.note || "" : taskNote,
+      followUpDate: byId("taskFollowUpDate").value,
+      blockerStatus: byId("taskBlockerStatus").value,
+      blockerNote: byId("taskBlockerNote").value.trim(),
+      dependencyIds: selectedTaskDependencyIds(),
+    },
+    byId("taskAttachments"),
+    taskAttachmentDraft,
+    "",
+    "",
+    existingTask && (progressReportOnly || taskNote !== String(existingTask.note || "").trim()) ? taskNote : "",
+    resetTaskForm,
+    progressReportOnly,
+  );
+  if (saved) window.virtualAssistantTaskWizardSaved?.(taskId);
+  if (saved && taskDetailInlineEditor?.taskId === taskId) {
+    restoreTaskDetailInlineEditor();
+    openTaskDetailDialog(taskId);
+  } else if (saved) {
+    closeTaskFormDialog();
+  }
+});
 
+byId("assignmentTaskForm")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const taskId = byId("assignmentTaskId").value || uid("task");
+  const saved = await saveTaskRecord(
+    {
+      id: taskId,
+      kind: TASK_KIND_ASSIGNED,
+      title: byId("assignmentTaskTitle").value.trim(),
+      projectId: byId("assignmentTaskProjectId").value,
+      ownerId: byId("assignmentTaskOwner").value,
+      collaboratorId: byId("assignmentTaskCollaborator").value,
+      category: byId("assignmentTaskCategory").value,
+      startDate: byId("assignmentTaskStartDate").value,
+      due: byId("assignmentTaskDue").value,
+      dueTime: byId("assignmentTaskDueTime").value,
+      status: normalizeTaskStatus(byId("assignmentTaskStatus").value),
+      progress: clamp(byId("assignmentTaskProgress").value, 0, 100),
+      qualityPercent: normalizeTaskQualityInput(byId("assignmentTaskQualityPercent").value),
+      note: byId("assignmentTaskNote").value.trim(),
+    },
+    byId("assignmentTaskAttachments"),
+    assignmentAttachmentDraft,
+    byId("assignmentTaskResponseStatus").value,
+    byId("assignmentTaskResponseNote").value.trim(),
+    byId("assignmentTaskResponseNote").value.trim(),
+    () => {
+      resetAssignmentTaskForm();
+      renderTaskInboxDialog();
+    },
+  );
+  if (saved) window.virtualAssistantTaskWizardSaved?.(taskId);
+  if (saved && taskDetailInlineEditor?.taskId === taskId) {
+    restoreTaskDetailInlineEditor();
+    openTaskDetailDialog(taskId);
+  }
+});
 
 byId("openTaskForm").addEventListener("click", openNewTaskFormDialog);
 byId("openTaskBulkImport").addEventListener("click", openTaskBulkImportDialog);
@@ -21836,49 +22709,132 @@ byId("closeTaskBulkImport").addEventListener("click", closeTaskBulkImportDialog)
 byId("taskBulkImportDialog").addEventListener("click", (event) => {
   if (event.target === byId("taskBulkImportDialog")) closeTaskBulkImportDialog();
 });
-
-
-
-
-
+byId("taskBulkImportFile").addEventListener("change", (event) => {
+  handleTaskBulkImportFile(event.target.files?.[0]);
+});
+byId("downloadTaskImportTemplate").addEventListener("click", downloadTaskBulkImportTemplate);
+byId("confirmTaskBulkImport").addEventListener("click", importTaskBulkRows);
+byId("resetTaskBulkImport").addEventListener("click", resetTaskBulkImport);
+byId("resetTaskForm").addEventListener("click", () => {
+  resetTaskForm();
+  syncTaskFormDialogHeading();
+});
+byId("resetAssignmentTaskForm")?.addEventListener("click", resetAssignmentTaskForm);
+byId("endAssignmentTask")?.addEventListener("click", endAssignmentTaskFromForm);
 byId("openTaskProjectCatalog").addEventListener("click", openTaskProjectCatalogDialog);
 byId("closeTaskProjectCatalog").addEventListener("click", closeTaskProjectCatalogDialog);
 byId("taskProjectCatalogDialog").addEventListener("click", (event) => {
   if (event.target === byId("taskProjectCatalogDialog")) closeTaskProjectCatalogDialog();
 });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+byId("taskProjectCatalogForm").addEventListener("submit", saveTaskProjectCatalog);
+byId("resetTaskProjectCatalogForm").addEventListener("click", resetTaskProjectCatalogForm);
+byId("taskProjectCatalogSearch").addEventListener("input", renderTaskProjectCatalog);
+byId("taskProjectCatalogList").addEventListener("click", (event) => {
+  const projectTaskListId = event.target.closest("[data-open-project-tasks]")?.dataset.openProjectTasks;
+  if (projectTaskListId) {
+    openProjectTaskList(projectTaskListId);
+    return;
+  }
+  const editProjectId = event.target.closest("[data-edit-task-project]")?.dataset.editTaskProject;
+  if (editProjectId) {
+    editTaskProjectCatalog(editProjectId);
+    return;
+  }
+  const deleteProjectId = event.target.closest("[data-delete-task-project]")?.dataset.deleteTaskProject;
+  if (deleteProjectId) deleteTaskProjectCatalog(deleteProjectId);
+});
+byId("taskOwner").addEventListener("change", () => {
+  byId("taskCategory").value = "";
+  updateTaskOwnerOptions();
+  updateTaskCollaboratorOptions();
+  updateTaskCategoryOptions();
+  updateTaskFormLock();
+});
+byId("taskOwnerOptions").addEventListener("change", (event) => {
+  const input = event.target.closest('input[type="radio"]');
+  if (!input?.value || byId("taskOwner").disabled) return;
+  byId("taskOwner").value = input.value;
+  byId("taskOwner").dispatchEvent(new Event("change", { bubbles: true }));
+  setTaskOwnerPickerOpen(false);
+});
+byId("taskOwnerSearch").addEventListener("input", debounce(filterTaskOwnerOptions, 100));
+byId("taskOwnerSearch").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  setTaskOwnerPickerOpen(false);
+  byId("taskOwnerToggle")?.focus();
+});
+byId("taskOwnerToggle").addEventListener("click", () => {
+  setTaskOwnerPickerOpen(!isTaskOwnerPickerOpen());
+});
+byId("taskCollaborators").addEventListener("change", updateTaskCollaboratorSummary);
+byId("taskCollaboratorSearch").addEventListener("input", debounce(filterTaskCollaboratorOptions, 150));
+byId("taskCollaboratorSearch").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  setTaskCollaboratorPickerOpen(false);
+  byId("taskCollaboratorToggle")?.focus();
+});
+byId("taskCollaboratorToggle").addEventListener("click", () => {
+  setTaskCollaboratorPickerOpen(!isTaskCollaboratorPickerOpen());
+});
+document.addEventListener("pointerdown", (event) => {
+  const collaboratorPicker = byId("taskCollaboratorPicker");
+  const ownerPicker = byId("taskOwnerPicker");
+  if (isTaskCollaboratorPickerOpen() && !collaboratorPicker?.contains(event.target)) {
+    setTaskCollaboratorPickerOpen(false);
+  }
+  if (isTaskOwnerPickerOpen() && !ownerPicker?.contains(event.target)) {
+    setTaskOwnerPickerOpen(false);
+  }
+});
+byId("taskStatus").addEventListener("change", () => {
+  updateTaskFormLock();
+});
+byId("taskDue").addEventListener("input", () => updateTaskDeadlineExtensionNotice());
+byId("taskDue").addEventListener("change", () => updateTaskDeadlineExtensionNotice());
+byId("taskFollowUpDate").addEventListener("input", () => updateTaskDeadlineExtensionNotice());
+byId("taskFollowUpDate").addEventListener("change", () => updateTaskDeadlineExtensionNotice());
+byId("assignmentTaskOwner")?.addEventListener("change", () => {
+  byId("assignmentTaskCategory").value = "";
+  updateTaskCategoryOptions("", "assignmentTaskOwner", "assignmentTaskCategory");
+  updateAssignmentTaskFormLock();
+});
+byId("assignmentTaskStatus")?.addEventListener("change", () => {
+  updateAssignmentTaskFormLock();
+});
+byId("taskSearch").addEventListener("input", debounce(renderTaskBoard, 200));
+byId("taskScopeFilter").addEventListener("change", (event) => setTaskDisplayScope(event.target.value));
+byId("taskProjectFilter").addEventListener("change", renderTaskBoard);
+byId("taskDepartmentFilter").addEventListener("change", renderTaskBoard);
+byId("taskStatusFilter").addEventListener("change", renderTaskBoard);
+byId("taskPersonFilterNote").addEventListener("click", (event) => {
+  if (!event.target.closest("[data-clear-task-person-filter]")) return;
+  taskDashboardPersonFilterId = "";
+  renderTaskBoard();
+});
+byId("taskDateFrom").addEventListener("change", renderTaskBoard);
+byId("taskDateTo").addEventListener("change", renderTaskBoard);
+byId("clearTaskTimeFilter").addEventListener("click", () => {
+  clearTaskTimeFilter();
+  renderTaskBoard();
+});
 document.querySelectorAll("[data-scroll-page]").forEach((button) => button.addEventListener("click", () => {
   const scrollRoot = document.scrollingElement || document.documentElement;
   const top = button.dataset.scrollPage === "bottom" ? scrollRoot.scrollHeight : 0;
   window.scrollTo({ top, behavior: "smooth" });
 }));
+byId("taskInboxButton")?.addEventListener("click", openTaskInboxDialog);
+byId("closeTaskInbox")?.addEventListener("click", closeTaskInboxDialog);
+byId("taskInboxDialog")?.addEventListener("click", (event) => {
+  if (event.target === byId("taskInboxDialog")) {
+    closeTaskInboxDialog();
+  }
+});
+byId("taskInboxList")?.addEventListener("click", (event) => {
+  const taskId = event.target.closest("[data-open-inbox-task]")?.dataset.openInboxTask;
+  if (!taskId) return;
+  closeTaskInboxDialog();
+  openHistoryTimelineTarget({ targetType: "task", targetId: taskId });
+});
 byId("closeTaskStatusDetail").addEventListener("click", closeTaskStatusDetailDialog);
 byId("exportTaskStatusDetailExcel").addEventListener("click", () => downloadDashboardPopupExcel(taskStatusDetailExport));
 byId("taskStatusDetailDialog").addEventListener("click", (event) => {
@@ -21916,14 +22872,42 @@ byId("taskCompletionReviewDialog").addEventListener("click", (event) => {
     closeTaskCompletionReviewDialog();
   }
 });
-
-
+byId("taskCompletionReviewStatus").addEventListener("change", updateTaskCompletionReviewQualityField);
+byId("taskCompletionReviewForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const taskId = byId("taskCompletionReviewTaskId").value;
+  const decision = byId("taskCompletionReviewStatus").value;
+  if (!decision) {
+    alert("Chọn kết quả Đạt hoặc Không đạt trước khi lưu.");
+    return;
+  }
+  const qualityPercent = normalizeTaskQualityInput(byId("taskCompletionReviewQualityPercent").value);
+  if (decision === "passed" && qualityPercent === "") {
+    alert("Nhập Đánh giá chất lượng trước khi lưu kết quả Đạt.");
+    byId("taskCompletionReviewQualityPercent").focus();
+    return;
+  }
+  if (reviewTaskCompletion(taskId, decision, byId("taskCompletionReviewNote").value, qualityPercent)) {
+    closeTaskCompletionReviewDialog();
+  }
+});
 byId("closeTaskDeadlineExtensionReview").addEventListener("click", closeTaskDeadlineExtensionReviewDialog);
 byId("cancelTaskDeadlineExtensionReview").addEventListener("click", closeTaskDeadlineExtensionReviewDialog);
 byId("taskDeadlineExtensionReviewDialog").addEventListener("click", (event) => {
   if (event.target === byId("taskDeadlineExtensionReviewDialog")) closeTaskDeadlineExtensionReviewDialog();
 });
-
+byId("taskDeadlineExtensionReviewForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const taskId = byId("taskDeadlineExtensionReviewTaskId").value;
+  const decision = byId("taskDeadlineExtensionReviewDecision").value;
+  if (!decision) {
+    alert("Chọn chấp nhận hoặc không chấp nhận mốc mới trước khi lưu.");
+    return;
+  }
+  if (await reviewTaskDeadlineExtension(taskId, decision, byId("taskDeadlineExtensionReviewNote").value)) {
+    closeTaskDeadlineExtensionReviewDialog();
+  }
+});
 byId("exportTaskDetailExcel").addEventListener("click", () => {
   const task = state.tasks.find((item) => item.id === byId("taskDetailDialog").dataset.taskId);
   if (!task) return;
@@ -21934,9 +22918,75 @@ byId("exportTaskDetailExcel").addEventListener("click", () => {
   }));
 });
 byId("closeTaskDetail").addEventListener("click", closeTaskDetailDialog);
-
-
-
+byId("taskDetailDialog").addEventListener("click", (event) => {
+  const reviewButton = event.target.closest("[data-review-deadline-extension]");
+  if (reviewButton) {
+    const taskId = reviewButton.dataset.reviewDeadlineExtension;
+    const task = state.tasks.find((item) => item.id === taskId);
+    if (task && canReviewTaskDeadlineExtension(task)) {
+      closeTaskDetailDialog();
+      openTaskDeadlineExtensionReviewDialog(taskId);
+    }
+    return;
+  }
+  if (event.target === byId("taskDetailDialog")) {
+    closeTaskDetailDialog();
+  }
+});
+byId("taskDetailActions").addEventListener("click", (event) => {
+  const action = event.target.closest("[data-task-detail-action]")?.dataset.taskDetailAction;
+  const taskId = byId("taskDetailDialog").dataset.taskId;
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!action || !task) return;
+  if (action === "cancel-edit") {
+    openTaskDetailDialog(taskId);
+    return;
+  }
+  if (action === "stop-recurrence" && canStopTaskRecurrence(task)) {
+    void stopRecurringTask(taskId);
+    return;
+  }
+  if (action === "edit" && canEditTaskDetails(task)) {
+    openTaskDetailInlineEditor(taskId);
+    return;
+  }
+  if (action === "report" && canUpdateTaskProgress(task)) {
+    openTaskDetailInlineEditor(
+      taskId,
+      isAssignedTask(task) ? "assignmentTaskResponseNote" : "taskNote",
+      { progressReportOnly: !isAssignedTask(task) },
+    );
+    return;
+  }
+  if (action === "copy" && canCopyTask(task)) {
+    closeTaskDetailDialog();
+    copyTaskToForm(task);
+    return;
+  }
+  if (action === "review" && canReviewTaskCompletion(task)) {
+    closeTaskDetailDialog();
+    openTaskCompletionReviewDialog(taskId);
+    return;
+  }
+  if (action === "review-deadline-extension" && canReviewTaskDeadlineExtension(task)) {
+    closeTaskDetailDialog();
+    openTaskDeadlineExtensionReviewDialog(taskId);
+    return;
+  }
+  if (action === "end" && canEndTaskAssignment(task)) {
+    if (endAssignmentTask(taskId)) closeTaskDetailDialog();
+    return;
+  }
+  if (action === "delete" && canDeleteTask(task)) {
+    if (deleteTaskRecord(taskId)) closeTaskDetailDialog();
+  }
+});
+byId("taskStatusDetailList").addEventListener("click", (event) => {
+  const taskId = event.target.closest("[data-open-status-task]")?.dataset.openStatusTask;
+  if (!taskId) return;
+  closeTaskStatusDetailDialog();
+  openTaskDetailDialog(taskId);
+});
 byId("closeKpiTaskDetail").addEventListener("click", closeKpiTaskDetailDialog);
 byId("kpiTaskDetailDialog").addEventListener("click", (event) => {
   if (event.target === byId("kpiTaskDetailDialog")) {
@@ -21954,11 +23004,100 @@ byId("kpiTaskDetailList").addEventListener("click", (event) => {
   closeKpiTaskDetailDialog();
   openHistoryTimelineTarget({ targetType: "task", targetId: taskId });
 });
+byId("taskAttachmentList").addEventListener("click", (event) => {
+  const removeId = event.target.dataset.removeTaskAttachment;
+  if (!removeId) return;
+  taskAttachmentDraft = taskAttachmentDraft.filter((file) => file.id !== removeId);
+  renderTaskAttachmentDraft();
+});
+byId("taskAttachments").addEventListener("change", (event) => {
+  renderTaskAttachmentSelection(event.target.files);
+});
+byId("assignmentTaskAttachmentList")?.addEventListener("click", (event) => {
+  const removeId = event.target.dataset.removeAssignmentAttachment;
+  if (!removeId) return;
+  assignmentAttachmentDraft = assignmentAttachmentDraft.filter((file) => file.id !== removeId);
+  renderAssignmentTaskAttachmentDraft();
+});
 
+byId("taskBoard").addEventListener("click", (event) => {
+  const loadMoreStatus = event.target.closest("[data-load-more-task-status]")?.dataset.loadMoreTaskStatus;
+  const statusButton = event.target.closest("[data-open-task-status]");
+  const detailId = event.target.closest("[data-open-task-detail]")?.dataset.openTaskDetail;
+  const editId = event.target.closest("[data-edit-task]")?.dataset.editTask;
+  const copyId = event.target.closest("[data-copy-task]")?.dataset.copyTask;
+  const respondId = event.target.closest("[data-respond-task]")?.dataset.respondTask;
+  const reviewId = event.target.closest("[data-review-task]")?.dataset.reviewTask;
+  const deadlineReviewId = event.target.closest("[data-review-deadline-extension]")?.dataset.reviewDeadlineExtension;
+  const deleteId = event.target.closest("[data-delete-task]")?.dataset.deleteTask;
+  if (loadMoreStatus) {
+    const currentLimit = taskBoardVisibleLimits.get(loadMoreStatus) || TASK_BOARD_INITIAL_RENDER_LIMIT;
+    taskBoardVisibleLimits.set(loadMoreStatus, currentLimit + TASK_BOARD_RENDER_STEP);
+    renderTaskBoard();
+    return;
+  }
+  if (statusButton) {
+    openTaskStatusDetailDialog(statusButton.dataset.openTaskStatus);
+    return;
+  }
+  if (detailId && !event.target.closest("button, a, input, select, textarea, label, details, summary")) {
+    openTaskDetailDialog(detailId);
+    return;
+  }
+  if (editId) {
+    const task = state.tasks.find((item) => item.id === editId);
+    if (!task || !canEditTaskDetails(task)) return;
+    if (isAssignedTask(task)) {
+      renderTaskInboxDialog();
+      byId("taskInboxDialog").classList.remove("is-hidden");
+      byId("taskInboxDialog").setAttribute("aria-hidden", "false");
+      populateAssignmentTaskForm(task);
+      byId("assignmentTaskTitle").scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    populateTaskForm(task);
+    focusEditForm("taskForm", "taskTitle");
+  }
+  if (copyId) {
+    const task = state.tasks.find((item) => item.id === copyId);
+    copyTaskToForm(task);
+    return;
+  }
+  if (respondId) {
+    const task = state.tasks.find((item) => item.id === respondId);
+    if (!task || !canUpdateTaskProgress(task)) return;
+    if (isAssignedTask(task)) {
+      renderTaskInboxDialog();
+      byId("taskInboxDialog").classList.remove("is-hidden");
+      byId("taskInboxDialog").setAttribute("aria-hidden", "false");
+      populateAssignmentTaskForm(task);
+      byId("assignmentTaskResponseNote").scrollIntoView({ behavior: "smooth", block: "center" });
+      (canReportTask(task) ? byId("assignmentTaskResponseStatus") : byId("assignmentTaskResponseNote")).focus({ preventScroll: true });
+      return;
+    }
+    populateTaskForm(task);
+    focusEditForm("taskForm", isAssignedTask(task) ? "taskResponseStatus" : "taskNote");
+  }
+  if (reviewId) {
+    openTaskCompletionReviewDialog(reviewId);
+    return;
+  }
+  if (deadlineReviewId) {
+    openTaskDeadlineExtensionReviewDialog(deadlineReviewId);
+    return;
+  }
+  if (deleteId) deleteTaskRecord(deleteId);
+});
 
-
-
-
+byId("taskCompletionPendingList").addEventListener("click", (event) => {
+  const taskId = event.target.closest("[data-open-pending-task]")?.dataset.openPendingTask;
+  if (taskId) {
+    openTaskDetailDialog(taskId);
+    return;
+  }
+  const reviewTaskId = event.target.closest("[data-review-pending-task]")?.dataset.reviewPendingTask;
+  if (reviewTaskId) openTaskCompletionReviewDialog(reviewTaskId);
+});
 
 byId("openTaskCompletionPendingList").addEventListener("click", openTaskCompletionPendingDetailDialog);
 
@@ -22374,10 +23513,6 @@ function splitStateForExport(exported) {
         tasks: exported.tasks || [],
         calendarEvents: exported.calendarEvents || [],
         projectCatalog: exported.projectCatalog || [],
-        gpmbWorkflows: exported.gpmbWorkflows || [],
-        gpmbCases: exported.gpmbCases || [],
-        publicInvestmentAppraisals: exported.publicInvestmentAppraisals || [],
-        publicInvestmentProjects: exported.publicInvestmentProjects || [],
         evaluations: exported.evaluations || [],
         departmentEvaluations: exported.departmentEvaluations || [],
         moduleSettings: exported.moduleSettings || {},
@@ -22535,10 +23670,6 @@ function mergeOperations(target, data, timestamp, allowMissing = false) {
   if (tasks) target.tasks = mergeImportedRecords(target.tasks, tasks, timestamp);
   if (Array.isArray(data.calendarEvents)) target.calendarEvents = mergeImportedRecords(target.calendarEvents, data.calendarEvents, timestamp);
   if (projectCatalog) target.projectCatalog = mergeImportedRecords(target.projectCatalog, projectCatalog, timestamp);
-  if (Array.isArray(data.gpmbWorkflows)) target.gpmbWorkflows = mergeImportedRecords(target.gpmbWorkflows, data.gpmbWorkflows, timestamp);
-  if (Array.isArray(data.gpmbCases)) target.gpmbCases = mergeImportedRecords(target.gpmbCases, data.gpmbCases, timestamp);
-  if (Array.isArray(data.publicInvestmentAppraisals)) target.publicInvestmentAppraisals = mergeImportedRecords(target.publicInvestmentAppraisals, data.publicInvestmentAppraisals, timestamp);
-  if (Array.isArray(data.publicInvestmentProjects)) target.publicInvestmentProjects = mergeImportedRecords(target.publicInvestmentProjects, data.publicInvestmentProjects, timestamp);
   if (evaluations) target.evaluations = mergeImportedRecords(target.evaluations, evaluations, timestamp);
   if (departmentEvaluations) target.departmentEvaluations = mergeImportedRecords(target.departmentEvaluations, departmentEvaluations, timestamp);
   if (data.activePeriod) target.activePeriod = data.activePeriod;

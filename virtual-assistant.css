@@ -140,12 +140,6 @@
   --assistant-notice-text: #684309;
   --assistant-notice-label: #8b5a0a;
 }
-.assistant-quick-notice[data-category="task"] {
-  --assistant-notice-border: #b87512;
-  --assistant-notice-surface: #fff7e8;
-  --assistant-notice-text: #684309;
-  --assistant-notice-label: #8b5a0a;
-}
 .assistant-quick-notice::before,
 .assistant-quick-notice::after {
   position: absolute;
