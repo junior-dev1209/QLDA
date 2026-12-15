@@ -1,6 +1,14 @@
 .public-investment-hub-head {
-  margin-bottom: 8px;
+  margin-bottom: 2px;
 }
+
+.public-project-appraisals { display: grid; gap: 10px; }
+.public-project-appraisal-gate { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid #d9b976; background: #fff7e6; color: #654916; border-radius: 6px; }
+.public-project-appraisal-gate[data-result="pass"] { border-color: #96c4a8; background: #edf8f0; color: #20513a; }
+.public-project-appraisal-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.public-project-appraisal-item > div { display: grid; gap: 3px; min-width: 0; }
+.public-project-appraisal-item span { color: var(--muted); font-size: .84rem; }
+@media (max-width: 560px) { .public-project-appraisal-item { align-items: flex-start; flex-direction: column; } }
 
 .public-investment-hub-tabs {
   display: flex;
@@ -52,8 +60,8 @@
 }
 
 .public-investment-workspace-panel > .section-head {
-  margin-bottom: 10px;
-  padding: 10px 0 0;
+  margin-bottom: 8px;
+  padding: 6px 0 0;
 }
 
 .public-investment-workspace-panel > .section-head h3 {
@@ -200,6 +208,8 @@
   width: min(1480px, calc(100vw - 28px));
   max-width: none;
   max-height: calc(100dvh - 28px);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
   padding: 0;
   overflow: hidden;
 }
@@ -210,9 +220,23 @@
   border-bottom: 1px solid var(--line);
 }
 
+.public-project-dialog-head > div { min-width: 0; }
+.public-project-dialog-head .section-note:empty { display: none; }
+.public-project-dialog-close {
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
 .public-project-form {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
   max-height: calc(100dvh - 130px);
 }
 
@@ -277,6 +301,22 @@
 
 .public-project-overview-grid .wide {
   grid-column: span 2;
+}
+
+.public-project-details {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.public-project-details summary {
+  padding: 12px 2px;
+  color: var(--primary-dark);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.public-project-details > .form-grid {
+  padding-top: 4px;
 }
 
 .public-project-stages,
@@ -441,9 +481,23 @@
 }
 
 @media (max-width: 760px) {
+  #publicInvestmentProjectDialog {
+    display: flex;
+    align-items: stretch;
+    justify-content: stretch;
+    padding: 0;
+  }
+  #public-investment-projects,
+  .public-investment-hub-head > div,
+  .public-project-page-head > div { min-width: 0; }
+  .public-investment-hub-head h2 { margin: 0; font-size: 1.32rem; line-height: 1.2; overflow-wrap: anywhere; }
+  .public-investment-workspace-panel > .section-head h3 { font-size: 1.05rem; line-height: 1.25; }
   .public-project-page-head { align-items: stretch; }
-  .public-project-page-head > button { width: 100%; }
-  .public-project-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .public-project-page-head > button { width: 100%; min-height: 42px; }
+  .public-project-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+  .public-project-metric { padding: 10px 12px; }
+  .public-project-metric:last-child { grid-column: 1 / -1; }
+  .public-project-metric strong { font-size: 1.2rem; }
   .public-project-toolbar,
   .public-project-overview-grid,
   .public-project-milestone-composer,
@@ -452,19 +506,70 @@
   .public-project-links { grid-template-columns: 1fr; }
   .public-project-overview-grid .wide { grid-column: auto; }
   .public-project-record { grid-template-columns: 1fr; }
-  .public-project-record-actions { justify-content: flex-start; }
+  .public-project-record-actions { justify-content: flex-start; flex-wrap: wrap; white-space: normal; }
   .public-project-modal {
-    width: 100vw;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
     max-height: 100dvh;
+    border: 0;
     border-radius: 0;
   }
-  .public-project-dialog-head { padding: 13px 14px 10px; }
-  .public-project-form { max-height: calc(100dvh - 95px); }
-  .public-project-panel { padding: 14px; }
+  .public-project-dialog-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+  }
+  .public-project-dialog-head .eyebrow { margin: 0 0 2px; font-size: .7rem; }
+  .public-project-dialog-head h2 { margin: 0; font-size: 1.15rem; line-height: 1.2; }
+  .public-project-dialog-head .section-note {
+    max-width: calc(100vw - 86px);
+    margin: 3px 0 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .77rem;
+  }
+  .public-project-form { height: 100%; max-height: none; overflow: hidden; }
+  .public-project-panel { min-height: 0; padding: 12px 14px; overflow-y: auto; }
+  .public-project-panel-head p { display: none; }
   .public-project-stage,
   .public-project-milestone,
   .public-project-risk { grid-template-columns: 1fr; }
   .public-project-stage-number { display: none; }
-  .public-project-tabs { padding-left: 8px; }
-  .public-project-form-actions { padding: 10px 14px; }
+  .public-project-tabs {
+    min-width: 0;
+    padding: 0 8px;
+    scroll-padding-inline-start: 8px;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .public-project-tabs::-webkit-scrollbar { display: none; }
+  .public-project-tabs button { min-height: 40px; padding: 8px 12px; font-size: .82rem; scroll-snap-align: start; }
+  .public-project-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  }
+  .public-project-form-actions > button:not(.is-hidden) {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 6px;
+    white-space: normal;
+    font-size: .84rem;
+    line-height: 1.15;
+  }
+  #savePublicInvestmentProject,
+  #resetPublicInvestmentProject { flex-basis: 100%; }
+  .public-project-appraisal-gate { padding: 10px 12px; font-size: .88rem; }
+  .public-project-appraisal-item button { width: 100%; }
+}
+
+@media (max-width: 360px) {
+  .public-project-form-actions > button:not(.is-hidden) { flex-basis: 100%; }
 }

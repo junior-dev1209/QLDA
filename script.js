@@ -1,6 +1,6 @@
 const STORAGE_KEY = "phuc-thinh-workforce-kpi-v1";
 const SESSION_KEY = "phuc-thinh-current-account-v1";
-const APP_VERSION = "3.4.119";
+const APP_VERSION = "3.5.13";
 const ACTIVE_VIEW_KEY_PREFIX = "phuc-thinh-active-view-v1";
 const SIDEBAR_COLLAPSED_KEY = "phuc-thinh-sidebar-collapsed-v1";
 const CUSTOMIZE_MODE_KEY = "phuc-thinh-customize-mode-v1";
@@ -26,6 +26,13 @@ const SHARED_SYNC_REFRESH_JITTER_MS = 2000;
 const SHARED_SYNC_RETRY_INITIAL_MS = 2500;
 const SHARED_SYNC_RETRY_MAX_MS = 60000;
 const SHARED_SYNC_REQUEST_TIMEOUT_MS = 20000;
+const PUBLIC_INVESTMENT_APPRAISAL_DEPLOYMENT_VERSION = "2026.12.08.3";
+const PUBLIC_INVESTMENT_PROJECT_DEPLOYMENT_VERSION = "2026.12.08.3";
+const PUBLIC_INVESTMENT_HUB_VIEW = "public-investment-projects";
+const PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW = "public-investment-appraisal";
+const PUBLIC_INVESTMENT_WORKSPACE_KEY = "kpi_public_investment_workspace";
+const PUBLIC_INVESTMENT_WORKSPACES = new Set(["projects", "appraisal"]);
+let activePublicInvestmentWorkspace = "projects";
 const ACCOUNT_USAGE_REQUEST_TIMEOUT_MS = 45000;
 const ACCOUNT_USAGE_AUTO_REFRESH_MS = 60000;
 const MAX_DELETED_ID_HISTORY = 2000;
@@ -33,8 +40,8 @@ const ACCOUNT_PRESENCE_HEARTBEAT_MS = 60000;
 const PERSON_EMPLOYMENT_ACTIVE = "active";
 const PERSON_EMPLOYMENT_SUSPENDED = "suspended";
 const PERSON_EMPLOYMENT_LEFT = "left";
-const SHARED_SYNC_COLLECTIONS = ["people", "calendarEvents", "tasks", "gpmbWorkflows", "projectCatalog", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts", "supportRequests", "notifications", "activityLog"];
-const SHARED_PROTECTED_COLLECTIONS = ["people", "tasks", "gpmbWorkflows", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts"];
+const SHARED_SYNC_COLLECTIONS = ["people", "calendarEvents", "tasks", "gpmbWorkflows", "publicInvestmentAppraisals", "publicInvestmentProjects", "projectCatalog", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts", "supportRequests", "notifications", "activityLog"];
+const SHARED_PROTECTED_COLLECTIONS = ["people", "tasks", "gpmbWorkflows", "publicInvestmentAppraisals", "publicInvestmentProjects", "bulletins", "archiveRecords", "evaluations", "departmentEvaluations", "accounts"];
 const SHARED_SYNC_SCALAR_FIELDS = [
   "moduleSettings",
   "systemCustomization",
@@ -62,6 +69,7 @@ const CAN_BO_GPMB_KPI_CATALOG_VERSION = "2026-08-12-v2";
 const NHAN_VIEN_TONG_HOP_GPMB_KPI_CATALOG_VERSION = "2026-08-24-v1";
 const SECTION_HEAD_KPI_CATALOG_VERSION = "2026-08-21-v2";
 const PERSONAL_KPI_CLASSIFICATION_VERSION = "2026-08-21-v5";
+const PERSONAL_KPI_WEIGHT_EFFECTIVE_PERIOD = "2026-12";
 const SECTION_HEAD_PERSONAL_CRITERION = "Hoàn thành kế hoạch công việc";
 const SECTION_HEAD_TEAM_CRITERION = "Kiểm soát và đảm bảo tiến độ công việc nhóm";
 const sectionHeadKpiCriteria = [
@@ -1049,21 +1057,21 @@ const systemThemeOptions = [
 ];
 
 const topbarThemeVisuals = {
-  default: `assets/topbar-v2-infrastructure-scene.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  tet: `assets/topbar-v2-scene-tet.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "national-day": `assets/topbar-v2-scene-national-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  anniversary: `assets/topbar-v2-scene-anniversary.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "women-day": `assets/topbar-v2-scene-women-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "new-year": `assets/topbar-v2-scene-new-year.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "hung-kings": `assets/topbar-v2-scene-hung-kings.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "reunification-day": `assets/topbar-v2-scene-reunification-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "children-day": `assets/topbar-v2-scene-children-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "martyrs-day": `assets/topbar-v2-scene-martyrs-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "august-revolution": `assets/topbar-v2-scene-august-revolution.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "vietnamese-women-day": `assets/topbar-v2-scene-vietnamese-women-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  "vietnamese-culture-day": `assets/topbar-v2-scene-vietnamese-culture-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  christmas: `assets/topbar-v2-scene-christmas.jpg?v=${encodeURIComponent(APP_VERSION)}`,
-  custom: `assets/topbar-v2-scene-anniversary.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  default: `assets/topbar-wide-infrastructure-scene.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  tet: `assets/topbar-wide-scene-tet.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "national-day": `assets/topbar-wide-scene-national-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  anniversary: `assets/topbar-wide-scene-anniversary.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "women-day": `assets/topbar-wide-scene-women-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "new-year": `assets/topbar-wide-scene-new-year.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "hung-kings": `assets/topbar-wide-scene-hung-kings.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "reunification-day": `assets/topbar-wide-scene-reunification-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "children-day": `assets/topbar-wide-scene-children-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "martyrs-day": `assets/topbar-wide-scene-martyrs-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "august-revolution": `assets/topbar-wide-scene-august-revolution.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "vietnamese-women-day": `assets/topbar-wide-scene-vietnamese-women-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  "vietnamese-culture-day": `assets/topbar-wide-scene-vietnamese-culture-day.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  christmas: `assets/topbar-wide-scene-christmas.jpg?v=${encodeURIComponent(APP_VERSION)}`,
+  custom: `assets/topbar-wide-scene-anniversary.jpg?v=${encodeURIComponent(APP_VERSION)}`,
 };
 
 const printableSections = [
@@ -1085,6 +1093,7 @@ const systemModules = [
   { id: "archive", label: "Lưu Trữ", note: "Kho hồ sơ dự án, nhân sự, văn bản và công văn." },
   { id: "people", label: "Nhân sự", note: "Hồ sơ nhân sự toàn Ban và thông tin hợp đồng, lương." },
   { id: "tasks", label: "Công việc", note: "Danh mục công việc, hồ sơ và tiến độ." },
+  { id: "public-investment-projects", label: "Quản lý dự án", note: "Quản lý thực hiện, thẩm định, pháp lý, tiến độ và vướng mắc dự án." },
   { id: "calendar", label: "Lịch công việc", note: "Lịch tuần, cuộc họp, kết luận và nhắc lịch." },
   { id: "department-evaluations", label: "KPI phòng", note: "Dữ liệu hoạt động và chấm điểm KPI cấp phòng." },
   { id: "evaluations", label: "KPI cá nhân", note: "Chấm điểm KPI cá nhân và kết quả thi đua tháng." },
@@ -1102,6 +1111,7 @@ const moduleDefaultRoleAccess = {
   archive: [...moduleAccessRoles],
   people: ["director", "manager", "deputy_manager"],
   tasks: [...moduleAccessRoles],
+  "public-investment-projects": [...moduleAccessRoles],
   calendar: [...moduleAccessRoles],
   "department-evaluations": ["director", "manager", "deputy_manager"],
   evaluations: [...moduleAccessRoles],
@@ -1342,9 +1352,52 @@ function moduleIsAvailableToAccount(viewId, account = currentAccount()) {
   const module = systemModules.find((item) => item.id === viewId);
   if (!module || module.locked || account?.role === "admin") return true;
   if (!moduleIsEnabled(viewId)) return false;
+  if (viewId === PUBLIC_INVESTMENT_HUB_VIEW) return publicInvestmentCanViewHub(account);
   if (viewId === "people" && accountAccessGrants(account).peopleWrite) return true;
   if (!moduleAccessRoles.includes(account?.role)) return false;
   return state?.moduleSettings?.[viewId]?.roles?.[account.role] === true;
+}
+
+function publicInvestmentIdentity(value) {
+  return normalizeSearchText(value).replace(/[^a-z0-9]+/g, "");
+}
+
+function publicInvestmentDepartment(account) {
+  const id = String(personById(account?.personId)?.departmentId || account?.departmentId || "");
+  return publicInvestmentIdentity(departmentById(id)?.name || id);
+}
+
+function publicInvestmentIsProjectStaff(account) {
+  const person = personById(account?.personId);
+  return Boolean(person && isActivePerson(person)
+    && (["du-an-1", "du-an-2"].includes(String(person.departmentId || ""))
+      || ["phongduan1", "phongduan2", "duan1", "duan2"].includes(publicInvestmentDepartment(account))));
+}
+
+function publicInvestmentIsAppraiser(account) {
+  const person = personById(account?.personId);
+  const role = roleById(person?.roleId);
+  return Boolean(person && isActivePerson(person)
+    && (String(person.departmentId || "") === "ke-hoach"
+      || ["phongkhth", "kehoach", "phongkehoach", "phongkehoachtonghop"].includes(publicInvestmentDepartment(account)))
+    && publicInvestmentIdentity(role?.name || person?.roleId).includes("thamdinh"));
+}
+
+function publicInvestmentCanViewHub(account) {
+  if (!account) return false;
+  if (account.role === "admin" || account.role === "director") return true;
+  if (accountAccessGrants(account).publicInvestmentView) return isActivePerson(personById(account.personId));
+  if (publicInvestmentIsProjectStaff(account) || publicInvestmentIsAppraiser(account)) return true;
+  return isActivePerson(personById(account.personId)) && ["manager", "deputy_manager"].includes(account.role)
+    && ["phongkhth", "kehoach", "phongkehoach", "phongkehoachtonghop"].includes(publicInvestmentDepartment(account));
+}
+
+function publicInvestmentCanViewAll(account) {
+  return Boolean(account) && (account.role === "admin" || account.role === "director"
+    || (accountAccessGrants(account).publicInvestmentView && isActivePerson(personById(account.personId)))
+    || publicInvestmentIsAppraiser(account)
+    || (isActivePerson(personById(account.personId)) && ["manager", "deputy_manager"].includes(account.role)
+      && ["phongkhth", "kehoach", "phongkehoach", "phongkehoachtonghop"].includes(publicInvestmentDepartment(account))));
 }
 
 function themeOptionById(themeId) {
@@ -2556,6 +2609,8 @@ function defaultStatePayload() {
     people: [],
     tasks: [],
     gpmbWorkflows: [],
+    publicInvestmentAppraisals: [],
+    publicInvestmentProjects: [],
     calendarEvents: [],
     calendarDirectory: [],
     projectCatalog: [],
@@ -2890,11 +2945,15 @@ function normalizeStatePayload(parsed) {
   const tasks = sourceTasks.filter((task) => !isRetiredAssignmentTaskRecord(task));
   const projectCatalog = normalizeProjectCatalog(parsed.projectCatalog, tasks);
   const gpmbWorkflows = normalizeGpmbWorkflows(parsed.gpmbWorkflows, projectCatalog);
+  const publicInvestmentAppraisals = normalizePublicInvestmentAppraisals(parsed.publicInvestmentAppraisals, projectCatalog);
+  const publicInvestmentProjects = window.PublicInvestmentProjects?.normalizeCollection?.(parsed.publicInvestmentProjects, projectCatalog) || [];
   return {
     activePeriod: parsed.activePeriod || fallback.activePeriod,
     people: Array.isArray(parsed.people) ? parsed.people : [],
     tasks: normalizeGpmbTaskCategories(normalizeTaskProjectLinks(tasks, projectCatalog)),
     gpmbWorkflows,
+    publicInvestmentAppraisals,
+    publicInvestmentProjects,
     calendarEvents: Array.isArray(parsed.calendarEvents) ? parsed.calendarEvents.filter((event) => event && typeof event === "object" && event.id) : [],
     calendarDirectory: Array.isArray(parsed.calendarDirectory) ? parsed.calendarDirectory : [],
     projectCatalog,
@@ -6223,6 +6282,7 @@ function accountAccessGrants(account = currentAccount()) {
     viewSystemContent: grants.viewSystemContent === true,
     calendarWrite: grants.calendarWrite === true,
     peopleWrite: grants.peopleWrite === true,
+    publicInvestmentView: grants.publicInvestmentView === true,
   };
 }
 
@@ -6252,7 +6312,39 @@ function canDeleteArchive() {
   return isAdmin();
 }
 
+function publicInvestmentRoute(viewId) {
+  if (viewId === PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW) {
+    return { viewId: PUBLIC_INVESTMENT_HUB_VIEW, workspace: "appraisal" };
+  }
+  return { viewId, workspace: viewId === PUBLIC_INVESTMENT_HUB_VIEW ? activePublicInvestmentWorkspace : "" };
+}
+
+function storedPublicInvestmentWorkspace() {
+  return "projects";
+}
+
+function setPublicInvestmentWorkspace(workspace, { persist = true, render = true } = {}) {
+  const next = PUBLIC_INVESTMENT_WORKSPACES.has(workspace) ? workspace : "projects";
+  activePublicInvestmentWorkspace = next;
+  document.querySelectorAll("[data-public-investment-workspace]").forEach((button) => {
+    const selected = button.dataset.publicInvestmentWorkspace === next;
+    button.classList.toggle("is-active", selected);
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  });
+  document.querySelectorAll("[data-public-investment-workspace-panel]").forEach((panel) => {
+    panel.classList.toggle("is-active", panel.dataset.publicInvestmentWorkspacePanel === next);
+  });
+  if (persist) {
+    try { localStorage.setItem(PUBLIC_INVESTMENT_WORKSPACE_KEY, next); } catch {}
+  }
+  if (!render || activeViewId() !== PUBLIC_INVESTMENT_HUB_VIEW) return;
+  if (next === "appraisal") renderPublicInvestmentAppraisals();
+  else window.PublicInvestmentProjects?.render?.();
+}
+
 function canAccessView(viewId) {
+  viewId = publicInvestmentRoute(viewId).viewId;
   if (!currentAccount()) return false;
   if (!moduleIsAvailableToAccount(viewId)) return false;
   if (viewId === "system-settings") return isAdmin();
@@ -7698,10 +7790,14 @@ function calculateEvaluationFromForm() {
       const actualInput = byId(`criterion-actual-${index}`);
       if (planInput) planInput.value = plan;
       if (actualInput) actualInput.value = formatScore(actual);
-      const result = calculated?.criteriaResults?.[index] || calculateCriterionResult(plan, actual, criterion[1]);
+      const result = calculated?.criteriaResults?.[index]
+        || (period >= PERSONAL_KPI_WEIGHT_EFFECTIVE_PERIOD
+          ? calculatePersonalCriterionResult(plan, actual, 0)
+          : calculateCriterionResult(plan, actual, criterion[1]));
       criteriaScores[index] = {
         plan,
         actual,
+        ...(period >= PERSONAL_KPI_WEIGHT_EFFECTIVE_PERIOD ? { weight: Number(score.weight || 0) } : {}),
         completionPercent: result.completionPercent,
         points: result.points,
       };
@@ -7969,6 +8065,11 @@ function calculateCriterionResult(plan, actual, weight) {
   const completionPercent = clamp(rawPercent, 0, params.completionMax);
   const points = (completionPercent / 100) * weight * params.criterionScale;
   return { completionPercent, points };
+}
+
+function calculatePersonalCriterionResult(plan, actual, weight) {
+  const completionPercent = plan > 0 ? clamp((actual / plan) * 100, 0, 120) : 0;
+  return { completionPercent, points: (completionPercent / 100) * weight };
 }
 
 function criterionInputValues(existing = {}, index) {
@@ -10179,13 +10280,18 @@ function renderCriteriaInputs(existing = {}) {
             || "Tự động tổng hợp từ công việc cá nhân theo danh mục KPI trong kỳ đánh giá.";
           const plan = criterionScore.plan;
           const actual = criterionScore.actual;
-          const result = calculateCriterionResult(plan, actual, criterion[1]);
+          const usesNormalizedWeights = period >= PERSONAL_KPI_WEIGHT_EFFECTIVE_PERIOD;
+          const result = calculated?.criteriaResults?.[index]
+            || (usesNormalizedWeights
+              ? calculatePersonalCriterionResult(plan, actual, 0)
+              : calculateCriterionResult(plan, actual, criterion[1]));
+          const personalWeight = usesNormalizedWeights ? Number(criterionScore.weight || 0) : Number(criterion[1] || 0);
           const violationCount = taskBehaviorViolationCount(automaticBehaviorLinks, criterion[0]);
           return `
             <article class="criteria-item">
               <div class="criteria-top">
                 <span class="criteria-actions">
-                  <span class="badge">Trọng số ${criterion[1]}</span>
+                  <span class="badge" title="Trọng số gốc ${escapeHtml(criterion[1])}">${usesNormalizedWeights ? "Trọng số cá nhân" : "Trọng số"} ${escapeHtml(formatScore(personalWeight))}</span>
                   ${violationCount ? `<button class="ghost criteria-detail-button criteria-violation-button" data-kpi-behavior-criterion="${escapeHtml(criterion[0])}" type="button" title="Xem lỗi tự động từ công việc liên quan">${violationCount} lỗi</button>` : ""}
                   <button class="ghost criteria-detail-button" data-kpi-detail="personal" data-kpi-criterion="${escapeHtml(criterion[0])}" type="button">Chi tiết</button>
                 </span>
@@ -10650,6 +10756,8 @@ function personalCriteriaScoresFromTasks(personId, period, preparedTasks = null)
   const sectionHeadScopes = isSectionHeadPerson(person)
     ? sectionHeadKpiScopes(personId, period, preparedTasks)
     : null;
+  const criterionInputs = [];
+  let totalOriginalWeight = 0;
   role.criteria.forEach((criterion, index) => {
     const sectionHeadScope = sectionHeadScopes ? sectionHeadCriterionScope(sectionHeadScopes, criterion[0]) : null;
     const plan = sectionHeadScope
@@ -10658,15 +10766,27 @@ function personalCriteriaScoresFromTasks(personId, period, preparedTasks = null)
     const actual = sectionHeadScope
       ? approvedTaskKpiActualScore(sectionHeadScope.tasks)
       : actualTaskScoreForPersonalCriterion(person.id, period, criterion[0], taskScope.tasks);
-    const result = calculateCriterionResult(plan, actual, criterion[1]);
+    const originalWeight = Math.max(0, Number(criterion[1]) || 0) * plan;
+    totalOriginalWeight += originalWeight;
+    criterionInputs[index] = { plan, actual, originalWeight };
+    if (sectionHeadScope) criterionScopes[index] = sectionHeadScope;
+  });
+  const usesNormalizedWeights = period >= PERSONAL_KPI_WEIGHT_EFFECTIVE_PERIOD;
+  criterionInputs.forEach(({ plan, actual, originalWeight }, index) => {
+    const weight = usesNormalizedWeights
+      ? totalOriginalWeight > 0 ? (originalWeight / totalOriginalWeight) * 100 : 0
+      : Number(role.criteria[index][1] || 0);
+    const result = usesNormalizedWeights
+      ? calculatePersonalCriterionResult(plan, actual, weight)
+      : calculateCriterionResult(plan, actual, weight);
     criteriaScores[index] = {
       plan,
       actual,
+      ...(usesNormalizedWeights ? { weight } : {}),
       completionPercent: result.completionPercent,
       points: result.points,
     };
     criteriaResults[index] = result;
-    if (sectionHeadScope) criterionScopes[index] = sectionHeadScope;
     personalScore += result.points;
   });
   return {
@@ -16019,7 +16139,7 @@ function renderModuleAccessControls() {
       const enabled = moduleIsEnabled(module.id);
       const roles = state.moduleSettings[module.id]?.roles || defaultModuleRoleSettings(module.id);
       const enabledRoles = moduleAccessRoles.filter((role) => roles[role] === true).length;
-      const roleControls = moduleAccessRoles
+      const roleControls = module.id === PUBLIC_INVESTMENT_HUB_VIEW ? "" : moduleAccessRoles
         .map(
           (role) => `
             <label class="module-role-toggle">
@@ -16029,7 +16149,9 @@ function renderModuleAccessControls() {
           `,
         )
         .join("");
-      const status = module.locked ? "Luôn bật" : enabled ? `${enabledRoles}/${moduleAccessRoles.length} nhóm đang bật` : "Đang tắt toàn hệ thống";
+      const status = module.locked ? "Luôn bật" : !enabled ? "Đang tắt toàn hệ thống"
+        : module.id === PUBLIC_INVESTMENT_HUB_VIEW ? "Theo phòng, bộ phận và quyền xem bổ sung"
+          : `${enabledRoles}/${moduleAccessRoles.length} nhóm đang bật`;
       return `
         <article class="module-toggle-card${module.locked ? " is-locked" : ""}${!enabled ? " is-disabled" : ""}">
           <div class="module-toggle-main">
@@ -16043,7 +16165,7 @@ function renderModuleAccessControls() {
             </span>
             <span class="module-toggle-status${enabled ? "" : " is-off"}">${escapeHtml(status)}</span>
           </div>
-          <div class="module-role-grid" aria-label="Quyền hiển thị ${escapeHtml(module.label)} theo loại tài khoản">
+          <div class="module-role-grid${module.id === PUBLIC_INVESTMENT_HUB_VIEW ? " is-hidden" : ""}" aria-label="Quyền hiển thị ${escapeHtml(module.label)} theo loại tài khoản">
             ${roleControls}
           </div>
         </article>
@@ -16686,6 +16808,7 @@ function customizableElements() {
     ".modal-backdrop:not(.is-hidden) .modal-card button:not(.popup-customize-button)",
   ].join(",");
   return Array.from(document.querySelectorAll(selector)).filter((element) => {
+    if (element.matches("[data-dynamic-title]")) return false;
     if (element.closest(".customization-modal")) return false;
     if (element.closest(".view-custom-toolbar")) return false;
     if (element.closest(".kpi-formula-customizer")) return false;
@@ -17019,6 +17142,7 @@ function populateAccountForm(account) {
   byId("accountCanViewSystemContent").checked = grants.viewSystemContent;
   byId("accountCanManageCalendar").checked = grants.calendarWrite;
   byId("accountCanManagePeople").checked = grants.peopleWrite;
+  byId("accountCanViewPublicInvestment").checked = grants.publicInvestmentView;
   updateAccountFormAccess();
   renderCustomFieldsForScope("accounts");
   applyFieldCustomizations();
@@ -17828,6 +17952,7 @@ function updateAccountFormAccess() {
   byId("accountCanViewSystemContent").disabled = !canManageGrants;
   byId("accountCanManageCalendar").disabled = !canManageGrants;
   byId("accountCanManagePeople").disabled = !canManageGrants;
+  byId("accountCanViewPublicInvestment").disabled = !canManageGrants;
 }
 
 function openOwnPasswordChangeDialog() {
@@ -17980,13 +18105,15 @@ function applyAccessControls() {
   byId("openPersonForm").classList.toggle("is-hidden", !canManagePeople);
   if (!canManagePeople) closePersonFormDialog();
   byId("openDepartmentEvaluationFromPersonal").classList.toggle("is-hidden", !canAccessView("department-evaluations"));
+  byId("openPublicInvestmentAppraisalForm")?.classList.toggle("is-hidden", !canCreatePublicInvestmentAppraisal());
   updateAccountFormAccess();
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("is-hidden", !canAccessView(button.dataset.view));
   });
+  const accountChanged = accessControlAccountId !== account.id;
+  if (accountChanged) activePublicInvestmentWorkspace = storedPublicInvestmentWorkspace();
   const currentView = activeViewId();
   const savedView = localStorage.getItem(activeViewStorageKey());
-  const accountChanged = accessControlAccountId !== account.id;
   const targetView =
     !canAccessView(currentView) || accountChanged
       ? savedView && canAccessView(savedView)
@@ -18001,10 +18128,15 @@ function applyAccessControls() {
 
 function setActiveView(viewId, { persist = true } = {}) {
   if (!viewId) return;
+  const route = publicInvestmentRoute(viewId);
+  viewId = route.viewId;
   if (persist) localStorage.setItem(activeViewStorageKey(), viewId);
 
   document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("is-active", item.dataset.view === viewId));
   document.querySelectorAll(".view").forEach((item) => item.classList.toggle("is-active", item.id === viewId));
+  if (viewId === PUBLIC_INVESTMENT_HUB_VIEW) {
+    setPublicInvestmentWorkspace(route.workspace || activePublicInvestmentWorkspace, { persist: true, render: false });
+  }
   syncMobileNavigationAccess(viewId);
 }
 
@@ -18026,6 +18158,10 @@ function renderActiveView(viewId = activeViewId(), { animateDashboard = false } 
     updateTaskFormLock();
     renderGpmbWorkflows();
     renderTaskBoard({ applyCustomization: false });
+  } else if (viewId === PUBLIC_INVESTMENT_HUB_VIEW) {
+    setPublicInvestmentWorkspace(activePublicInvestmentWorkspace, { persist: false, render: false });
+    if (activePublicInvestmentWorkspace === "appraisal") renderPublicInvestmentAppraisals();
+    else window.PublicInvestmentProjects?.render?.();
   } else if (viewId === "calendar") {
     renderCalendarView();
   } else if (viewId === "department-evaluations") {
@@ -18073,13 +18209,16 @@ function scheduleActiveViewRender(viewId, { animateDashboard = false } = {}) {
 }
 
 function switchView(viewId) {
-  if (!canAccessView(viewId)) return;
+  const route = publicInvestmentRoute(viewId);
+  if (!canAccessView(route.viewId)) return;
+  viewId = route.viewId;
   const currentView = activeViewId();
   if (currentView === viewId) {
+    if (viewId === PUBLIC_INVESTMENT_HUB_VIEW) setPublicInvestmentWorkspace(route.workspace || activePublicInvestmentWorkspace);
     syncMobileNavigationAccess(viewId);
     return;
   }
-  setActiveView(viewId);
+  setActiveView(route.workspace === "appraisal" ? PUBLIC_INVESTMENT_LEGACY_APPRAISAL_VIEW : viewId);
   scheduleActiveViewRender(viewId, { animateDashboard: viewId === "dashboard" });
 }
 
@@ -20549,6 +20688,76 @@ document.querySelectorAll(".nav-item").forEach((button) => {
   button.addEventListener("click", () => switchView(button.dataset.view));
 });
 
+document.querySelector(".public-investment-hub-tabs")?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-public-investment-workspace]");
+  if (!button) return;
+  setPublicInvestmentWorkspace(button.dataset.publicInvestmentWorkspace);
+});
+
+runWhenDocumentReady(() => {
+  const openButton = byId("openPublicInvestmentAppraisalForm");
+  if (!openButton) return;
+  openButton.onclick = (event) => {
+    event.preventDefault();
+    openPublicInvestmentAppraisalFormDialog();
+  };
+});
+byId("closePublicInvestmentAppraisalForm")?.addEventListener("click", closePublicInvestmentAppraisalFormDialog);
+byId("publicInvestmentAppraisalDialog")?.addEventListener("click", (event) => {
+  if (event.target === byId("publicInvestmentAppraisalDialog")) closePublicInvestmentAppraisalFormDialog();
+});
+byId("publicInvestmentAppraisalForm")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  savePublicInvestmentAppraisal();
+});
+byId("approvePublicInvestmentAppraisal")?.addEventListener("click", () => savePublicInvestmentAppraisal(true));
+byId("resetPublicInvestmentAppraisal")?.addEventListener("click", () => {
+  publicInvestmentAppraisalSelectOptions();
+  resetPublicInvestmentAppraisalForm();
+});
+byId("printPublicInvestmentAppraisal")?.addEventListener("click", () => printPublicInvestmentAppraisalReport(byId("publicInvestmentAppraisalId")?.value));
+byId("publicInvestmentAppraisalProjectId")?.addEventListener("change", (event) => {
+  renderPublicInvestmentAppraisalTaskOptions(event.target.value, "");
+  byId("publicInvestmentAppraisalTitle").value = "";
+  updatePublicInvestmentAppraisalProjectSummary();
+});
+byId("publicInvestmentAppraisalStage")?.addEventListener("change", () => {
+  if (!byId("publicInvestmentAppraisalId")?.value) updatePublicInvestmentAppraisalProjectSummary();
+});
+byId("addPublicInvestmentAppraisalOpinion")?.addEventListener("click", () => {
+  collectPublicInvestmentAppraisalOpinionDrafts();
+  const unit = byId("publicInvestmentAppraisalOpinionUnit").value.trim();
+  const personId = byId("publicInvestmentAppraisalOpinionPerson").value;
+  const dueDate = byId("publicInvestmentAppraisalOpinionDue").value;
+  if (!unit && !personId) {
+    showSystemToast("Chưa đủ thông tin", "Nhập đơn vị hoặc chọn người cần lấy ý kiến.", { tone: "warning" });
+    return;
+  }
+  publicInvestmentAppraisalOpinionDrafts.push({ id: `appraisal-opinion-${crypto.randomUUID?.() || Date.now()}`, unit, personId, dueDate, status: "pending", response: "", requestedAt: new Date().toISOString(), respondedAt: "" });
+  byId("publicInvestmentAppraisalOpinionUnit").value = "";
+  byId("publicInvestmentAppraisalOpinionPerson").value = "";
+  byId("publicInvestmentAppraisalOpinionDue").value = "";
+  renderPublicInvestmentAppraisalOpinions();
+});
+byId("publicInvestmentAppraisalOpinionList")?.addEventListener("click", (event) => {
+  const removeButton = event.target.closest("[data-appraisal-opinion-remove]");
+  if (!removeButton) return;
+  collectPublicInvestmentAppraisalOpinionDrafts();
+  publicInvestmentAppraisalOpinionDrafts = publicInvestmentAppraisalOpinionDrafts.filter((item) => item.id !== removeButton.dataset.appraisalOpinionRemove);
+  renderPublicInvestmentAppraisalOpinions();
+});
+byId("publicInvestmentAppraisalList")?.addEventListener("click", (event) => {
+  const openButton = event.target.closest("[data-appraisal-open]");
+  if (openButton) return openPublicInvestmentAppraisalFormDialog(openButton.dataset.appraisalOpen);
+  const printButton = event.target.closest("[data-appraisal-print]");
+  if (printButton) return printPublicInvestmentAppraisalReport(printButton.dataset.appraisalPrint);
+  const deleteButton = event.target.closest("[data-appraisal-delete]");
+  if (deleteButton) deletePublicInvestmentAppraisal(deleteButton.dataset.appraisalDelete);
+});
+["publicInvestmentAppraisalSearch", "publicInvestmentAppraisalStageFilter", "publicInvestmentAppraisalStatusFilter"].forEach((id) => {
+  byId(id)?.addEventListener(id.endsWith("Search") ? "input" : "change", renderPublicInvestmentAppraisals);
+});
+
 byId("openGpmbWorkflowManager")?.addEventListener("click", openGpmbWorkflowManagerDialog);
 byId("closeGpmbWorkflowManager")?.addEventListener("click", closeGpmbWorkflowManagerDialog);
 byId("openGpmbWorkflowCreate")?.addEventListener("click", openGpmbWorkflowCreateDialog);
@@ -21667,6 +21876,7 @@ byId("accountForm").addEventListener("submit", (event) => {
           viewSystemContent: byId("accountCanViewSystemContent").checked,
           calendarWrite: byId("accountCanManageCalendar").checked,
           peopleWrite: byId("accountCanManagePeople").checked,
+          publicInvestmentView: byId("accountCanViewPublicInvestment").checked,
         }
       : existing?.accessGrants || {},
     customFields: collectCustomFieldValues("accounts", existing?.customFields),
@@ -23405,6 +23615,9 @@ function splitStateForExport(exported) {
         tasks: exported.tasks || [],
         calendarEvents: exported.calendarEvents || [],
         projectCatalog: exported.projectCatalog || [],
+        gpmbWorkflows: exported.gpmbWorkflows || [],
+        publicInvestmentProjects: exported.publicInvestmentProjects || [],
+        publicInvestmentAppraisals: exported.publicInvestmentAppraisals || [],
         evaluations: exported.evaluations || [],
         departmentEvaluations: exported.departmentEvaluations || [],
         moduleSettings: exported.moduleSettings || {},
@@ -23562,6 +23775,9 @@ function mergeOperations(target, data, timestamp, allowMissing = false) {
   if (tasks) target.tasks = mergeImportedRecords(target.tasks, tasks, timestamp);
   if (Array.isArray(data.calendarEvents)) target.calendarEvents = mergeImportedRecords(target.calendarEvents, data.calendarEvents, timestamp);
   if (projectCatalog) target.projectCatalog = mergeImportedRecords(target.projectCatalog, projectCatalog, timestamp);
+  for (const key of ["gpmbWorkflows", "publicInvestmentProjects", "publicInvestmentAppraisals"]) {
+    if (Array.isArray(data[key])) target[key] = mergeImportedRecords(target[key], data[key], timestamp);
+  }
   if (evaluations) target.evaluations = mergeImportedRecords(target.evaluations, evaluations, timestamp);
   if (departmentEvaluations) target.departmentEvaluations = mergeImportedRecords(target.departmentEvaluations, departmentEvaluations, timestamp);
   if (data.activePeriod) target.activePeriod = data.activePeriod;

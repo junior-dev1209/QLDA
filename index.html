@@ -6,20 +6,21 @@
   <title>Quản lý hiệu quả công việc - BQLDA ĐT-HT xã Phúc Thịnh</title>
   <meta name="theme-color" content="#0f2d3a">
   <meta name="application-name" content="KPI Phúc Thịnh">
-  <meta name="application-version" content="3.4.119">
+  <meta name="application-version" content="3.5.13">
   <meta name="copyright" content="© 2026 Ban Quản lý Dự án Đầu tư - Hạ tầng xã Phúc Thịnh. Nhà sáng tạo và phát triển hệ thống: Trần Duy Tùng.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="KPI Phúc Thịnh">
-  <link rel="manifest" href="manifest.webmanifest?v=3.4.119">
-  <link rel="icon" href="app-icon-phuc-thinh.png?v=3.4.119" type="image/png">
-  <link rel="apple-touch-icon" href="app-icon-phuc-thinh.png?v=3.4.119">
-  <script src="supabase-config.js?v=3.4.119"></script>
-  <script src="auth-bootstrap.js?v=3.4.119"></script>
-  <link rel="stylesheet" href="styles.css?v=3.4.119">
-  <link rel="stylesheet" href="work-calendar.css?v=3.4.119">
-  <link rel="stylesheet" href="virtual-assistant.css?v=3.4.119">
-  <link rel="stylesheet" href="document-templates.css?v=3.4.119">
+  <link rel="manifest" href="manifest.webmanifest?v=3.5.13">
+  <link rel="icon" href="app-icon-phuc-thinh.png?v=3.5.13" type="image/png">
+  <link rel="apple-touch-icon" href="app-icon-phuc-thinh.png?v=3.5.13">
+  <script src="supabase-config.js?v=3.5.13"></script>
+  <script src="auth-bootstrap.js?v=3.5.13"></script>
+  <link rel="stylesheet" href="styles.css?v=3.5.13">
+  <link rel="stylesheet" href="work-calendar.css?v=3.5.13">
+  <link rel="stylesheet" href="virtual-assistant.css?v=3.5.13">
+  <link rel="stylesheet" href="document-templates.css?v=3.5.13">
+  <link rel="stylesheet" href="public-investment-projects.css?v=3.5.13">
 </head>
 <body>
   <section id="loginScreen" class="login-screen">
@@ -41,7 +42,7 @@
         <p class="login-identity" aria-label="Thông tin phiên bản và bản quyền">
           <span>© 2026 Ban Quản lý Dự án Đầu tư - Hạ tầng xã Phúc Thịnh</span>
           <span class="app-creator">Nhà sáng tạo và phát triển hệ thống: Trần Duy Tùng</span>
-          <strong data-app-version>Phiên bản 3.4.119</strong>
+          <strong data-app-version>Phiên bản 3.5.13</strong>
         </p>
       </form>
     </div>
@@ -49,7 +50,7 @@
 
   <header class="topbar">
     <div class="topbar-brand">
-      <img class="topbar-logo" src="app-icon-phuc-thinh.png?v=3.4.119" alt="Biểu trưng Ban Quản lý Dự án đầu tư - hạ tầng xã Phúc Thịnh" width="42" height="42" decoding="async">
+      <img class="topbar-logo" src="app-icon-phuc-thinh.png?v=3.5.13" alt="Biểu trưng Ban Quản lý Dự án đầu tư - hạ tầng xã Phúc Thịnh" width="42" height="42" decoding="async">
       <div class="topbar-brand-copy">
         <p class="unit">
           <span>BAN QUẢN LÝ DỰ ÁN ĐẦU TƯ - HẠ TẦNG</span>
@@ -59,7 +60,7 @@
       </div>
     </div>
     <div class="topbar-visual" aria-hidden="true">
-      <img id="topbarVisualScene" class="topbar-visual-scene" src="assets/topbar-v2-infrastructure-scene.jpg?v=3.4.119" alt="" decoding="async">
+      <img id="topbarVisualScene" class="topbar-visual-scene" src="assets/topbar-wide-infrastructure-scene.jpg?v=3.5.13" alt="" decoding="async">
     </div>
     <div class="top-actions">
       <div class="user-chip notification-account-chip" id="notificationAccountChip">
@@ -68,7 +69,7 @@
           <span id="currentUserMeta"></span>
         </div>
         <button id="notificationBell" class="notification-bell" type="button" aria-label="Mở thông báo của Luna" aria-haspopup="dialog" aria-expanded="false" title="Thông báo từ Luna">
-        <img class="notification-bell-shape" src="assets/notification-bell-glass.png?v=3.4.119" alt="" aria-hidden="true" decoding="async">
+        <img class="notification-bell-shape" src="assets/notification-bell-glass.png?v=3.5.13" alt="" aria-hidden="true" decoding="async">
           <span id="notificationUnreadCount" class="notification-bell-count is-hidden" aria-label="0 thông báo chưa đọc">0</span>
         </button>
       </div>
@@ -169,6 +170,8 @@
     <symbol id="icon-archive" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v13H4zM3 4h18v4H3zM9 12h6"/></g></symbol>
     <symbol id="icon-people" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1.2A5.8 5.8 0 0 1 8.3 13h1.4a5.8 5.8 0 0 1 5.8 5.8V20zM16 4.8a3.5 3.5 0 0 1 0 6.5M17 14h.8a4.7 4.7 0 0 1 4.7 4.7v.8h-5"/></g></symbol>
     <symbol id="icon-tasks" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 9 1.5 1.5L11 8M13.5 9H17M7 16l1.5 1.5L11 15M13.5 16H17"/></g></symbol>
+    <symbol id="icon-appraisal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M8 12h7M8 16h4"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="m20 19 2 2"/></g></symbol>
+    <symbol id="icon-public-project" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M5 20V8l7-4 7 4v12M9 20v-5h6v5M8 10h.01M12 10h.01M16 10h.01"/><path d="m16.5 5.8 2-2 2 2"/></g></symbol>
     <symbol id="icon-calendar" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M7 3v4M17 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/></g></symbol>
     <symbol id="icon-department-kpi" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V11h4v9M10 20V5h4v15M16 20v-8h4v8M2 20h20"/></g></symbol>
     <symbol id="icon-personal-kpi" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h17M7 15l4-4 3 2 5-6"/><path d="M16 7h3v3"/></g></symbol>
@@ -195,6 +198,7 @@
         <button class="nav-item" data-view="archive" type="button" title="Lưu Trữ"><svg class="nav-icon" aria-hidden="true"><use href="#icon-archive"></use></svg><span class="nav-label">Lưu Trữ</span></button>
         <button class="nav-item" data-view="people" type="button" title="Nhân sự"><svg class="nav-icon" aria-hidden="true"><use href="#icon-people"></use></svg><span class="nav-label">Nhân sự</span></button>
         <button class="nav-item" data-view="tasks" type="button" title="Công việc"><svg class="nav-icon" aria-hidden="true"><use href="#icon-tasks"></use></svg><span class="nav-label">Công việc</span></button>
+        <button class="nav-item" data-view="public-investment-projects" type="button" title="Quản lý dự án"><svg class="nav-icon" aria-hidden="true"><use href="#icon-public-project"></use></svg><span class="nav-label">Quản lý dự án</span></button>
         <button class="nav-item" data-view="calendar" type="button" title="Lịch công việc"><svg class="nav-icon" aria-hidden="true"><use href="#icon-calendar"></use></svg><span class="nav-label">Lịch công việc</span></button>
         <button class="nav-item" data-view="department-evaluations" type="button" title="KPI phòng"><svg class="nav-icon" aria-hidden="true"><use href="#icon-department-kpi"></use></svg><span class="nav-label">KPI phòng</span></button>
         <button class="nav-item" data-view="evaluations" type="button" title="KPI cá nhân"><svg class="nav-icon" aria-hidden="true"><use href="#icon-personal-kpi"></use></svg><span class="nav-label">KPI cá nhân</span></button>
@@ -1065,6 +1069,308 @@
         </div>
       </section>
 
+      <section id="public-investment-projects" class="view">
+        <div class="section-head public-investment-hub-head">
+          <div>
+            <h2>Quản lý dự án</h2>
+          </div>
+        </div>
+        <section class="public-investment-workspace-panel is-active" data-public-investment-workspace-panel="projects">
+          <div class="section-head public-project-page-head">
+            <div>
+              <h3>Hồ sơ dự án</h3>
+            </div>
+            <button id="openPublicInvestmentProjectForm" type="button">Khởi tạo hồ sơ dự án</button>
+          </div>
+          <div id="publicInvestmentProjectMetrics" class="public-project-metrics" aria-live="polite"></div>
+          <div class="filter-row public-project-toolbar">
+            <input id="publicInvestmentProjectSearch" type="search" placeholder="Tìm mã, tên dự án, chủ đầu tư..." aria-label="Tìm hồ sơ dự án">
+            <select id="publicInvestmentProjectPhaseFilter" aria-label="Lọc theo giai đoạn"><option value="">Tất cả giai đoạn</option></select>
+            <select id="publicInvestmentProjectStatusFilter" aria-label="Lọc theo trạng thái">
+              <option value="">Tất cả trạng thái</option>
+              <option value="draft">Đang thiết lập</option>
+              <option value="active">Đang thực hiện</option>
+              <option value="on-hold">Tạm dừng</option>
+              <option value="completed">Đã kết thúc</option>
+            </select>
+          </div>
+          <div id="publicInvestmentProjectList" class="public-project-list"></div>
+          <button id="publicInvestmentUnlinkedAppraisals" class="ghost is-hidden" type="button"></button>
+
+        <section id="publicInvestmentProjectDialog" class="modal-backdrop is-hidden" aria-hidden="true">
+          <div class="modal-card public-project-modal" role="dialog" aria-modal="true" aria-labelledby="publicInvestmentProjectDialogTitle">
+            <div class="section-head public-project-dialog-head">
+              <div>
+                <p class="eyebrow">Hồ sơ dự án số</p>
+                <h2 id="publicInvestmentProjectDialogTitle" data-dynamic-title>Khởi tạo hồ sơ dự án</h2>
+                <p id="publicInvestmentProjectDialogNote" class="section-note"></p>
+              </div>
+              <button id="closePublicInvestmentProjectForm" class="ghost public-project-dialog-close" type="button" aria-label="Đóng hồ sơ dự án" title="Đóng">×</button>
+            </div>
+            <form id="publicInvestmentProjectForm" class="public-project-form">
+              <input id="publicInvestmentProjectId" type="hidden">
+              <div class="public-project-tabs" role="tablist" aria-label="Nội dung hồ sơ dự án">
+                <button class="is-active" type="button" role="tab" data-public-project-tab="overview">Tổng quan</button>
+                <button type="button" role="tab" data-public-project-tab="stages">Giai đoạn</button>
+                <button type="button" role="tab" data-public-project-tab="appraisal">Thẩm định</button>
+                <button type="button" role="tab" data-public-project-tab="legal">Pháp lý</button>
+                <button type="button" role="tab" data-public-project-tab="schedule">Tiến độ</button>
+                <button type="button" role="tab" data-public-project-tab="links">Liên kết</button>
+                <button type="button" role="tab" data-public-project-tab="risks">Vướng mắc</button>
+                <button type="button" role="tab" data-public-project-tab="history">Lịch sử</button>
+              </div>
+
+              <section class="public-project-panel is-active" data-public-project-panel="overview">
+                <div class="form-grid public-project-overview-grid public-project-essential-grid">
+                  <label class="wide">Dự án trong danh mục
+                    <select id="publicInvestmentProjectCatalogId" required><option value="">Chọn dự án</option></select>
+                  </label>
+                  <label>Mã dự án
+                    <input id="publicInvestmentProjectCode" required maxlength="80" placeholder="DA-2026-001">
+                  </label>
+                  <label>Người phụ trách
+                    <select id="publicInvestmentProjectManagerId" required><option value="">Chọn người phụ trách</option></select>
+                  </label>
+                </div>
+                <details id="publicInvestmentProjectDetails" class="public-project-details">
+                  <summary>Thông tin chuyên môn và kế hoạch</summary>
+                  <div class="form-grid public-project-overview-grid">
+                  <label>Trạng thái
+                    <select id="publicInvestmentProjectStatus"><option value="draft">Đang thiết lập</option><option value="active" disabled>Đang thực hiện</option><option value="on-hold">Tạm dừng</option><option value="completed">Đã kết thúc</option></select>
+                  </label>
+                  <label>Nhóm dự án
+                    <select id="publicInvestmentProjectGroup"><option value="A">Nhóm A</option><option value="B">Nhóm B</option><option value="C" selected>Nhóm C</option><option value="other">Khác</option></select>
+                  </label>
+                  <label>Lĩnh vực
+                    <input id="publicInvestmentProjectSector" maxlength="160" placeholder="Giao thông, hạ tầng kỹ thuật...">
+                  </label>
+                  <label class="wide">Chủ đầu tư
+                    <input id="publicInvestmentProjectInvestor" maxlength="240" placeholder="Cơ quan, đơn vị làm chủ đầu tư">
+                  </label>
+                  <label>Cấp quyết định đầu tư
+                    <input id="publicInvestmentProjectAuthority" maxlength="200" placeholder="Cấp có thẩm quyền">
+                  </label>
+                  <label>Nguồn vốn
+                    <input id="publicInvestmentProjectCapitalSource" maxlength="240" placeholder="Ngân sách, vốn đầu tư công...">
+                  </label>
+                  <label>Tổng mức đầu tư (đồng)
+                    <input id="publicInvestmentProjectTotalInvestment" type="number" min="0" step="1000" inputmode="numeric">
+                  </label>
+                  <label>Số quyết định đầu tư
+                    <input id="publicInvestmentProjectDecisionNo" maxlength="120">
+                  </label>
+                  <label>Ngày quyết định
+                    <input id="publicInvestmentProjectDecisionDate" type="date">
+                  </label>
+                  <label>Ngày bắt đầu kế hoạch
+                    <input id="publicInvestmentProjectPlannedStart" type="date">
+                  </label>
+                  <label>Ngày kết thúc kế hoạch
+                    <input id="publicInvestmentProjectPlannedEnd" type="date">
+                  </label>
+                  <label>Người phối hợp
+                    <select id="publicInvestmentProjectParticipantIds" multiple size="5" aria-label="Người phối hợp dự án"></select>
+                  </label>
+                  <label class="wide">Mục tiêu và phạm vi dự án
+                    <textarea id="publicInvestmentProjectObjective" rows="4" maxlength="6000" placeholder="Mục tiêu, quy mô, kết quả đầu ra chính..."></textarea>
+                  </label>
+                  </div>
+                </details>
+              </section>
+
+              <section class="public-project-panel" data-public-project-panel="stages">
+                <div class="public-project-panel-head"><div><h3>Cổng kiểm soát giai đoạn</h3><p>Chỉ hoàn thành giai đoạn khi các điều kiện pháp lý bắt buộc đã đạt.</p></div></div>
+                <div id="publicInvestmentProjectStages" class="public-project-stages"></div>
+              </section>
+
+              <section class="public-project-panel" data-public-project-panel="appraisal">
+                <div class="public-project-panel-head"><div><h3>Thẩm định dự án</h3><p>Kết quả thẩm định cùng dự án là điều kiện để chuyển sang chuẩn bị thực hiện và thi công.</p></div></div>
+                <div id="publicInvestmentProjectAppraisals" class="public-project-appraisals"></div>
+              </section>
+
+              <section class="public-project-panel" data-public-project-panel="legal">
+                <div class="public-project-panel-head"><div><h3>Checklist pháp lý</h3><p>Ghi nhận tình trạng, căn cứ và hồ sơ cho từng điều kiện kiểm soát.</p></div></div>
+                <div id="publicInvestmentProjectChecklist" class="public-project-checklist"></div>
+              </section>
+
+              <section class="public-project-panel" data-public-project-panel="schedule">
+                <div class="public-project-panel-head"><div><h3>Mốc tiến độ</h3><p>Mốc quản trị chính, người chịu trách nhiệm và kết quả thực tế.</p></div></div>
+                <div class="public-project-composer public-project-milestone-composer">
+                  <input id="publicInvestmentProjectMilestoneTitle" maxlength="240" placeholder="Tên mốc tiến độ">
+                  <select id="publicInvestmentProjectMilestoneStage" aria-label="Giai đoạn của mốc"></select>
+                  <select id="publicInvestmentProjectMilestoneOwner" aria-label="Người phụ trách mốc"><option value="">Người phụ trách</option></select>
+                  <input id="publicInvestmentProjectMilestoneDue" type="date" aria-label="Thời hạn mốc">
+                  <button id="addPublicInvestmentProjectMilestone" class="ghost" type="button">Thêm mốc</button>
+                </div>
+                <div id="publicInvestmentProjectMilestones" class="public-project-milestones"></div>
+              </section>
+
+              <section class="public-project-panel" data-public-project-panel="links">
+                <div class="public-project-panel-head"><div><h3>Dữ liệu liên kết</h3><p>Số liệu được tổng hợp trực tiếp theo mã dự án, không nhập lại.</p></div></div>
+                <div id="publicInvestmentProjectLinks" class="public-project-links"></div>
+                <label class="public-project-archive-field">Hồ sơ trong Lưu trữ
+                  <select id="publicInvestmentProjectArchiveIds" multiple size="7" aria-label="Hồ sơ lưu trữ liên quan"></select>
+                </label>
+              </section>
+
+              <section class="public-project-panel" data-public-project-panel="risks">
+                <div class="public-project-panel-head"><div><h3>Vướng mắc và rủi ro</h3><p>Theo dõi mức độ ảnh hưởng, trách nhiệm và hạn xử lý.</p></div></div>
+                <div class="public-project-composer public-project-risk-composer">
+                  <input id="publicInvestmentProjectRiskTitle" maxlength="300" placeholder="Nội dung vướng mắc / rủi ro">
+                  <select id="publicInvestmentProjectRiskLevel"><option value="low">Thấp</option><option value="medium" selected>Trung bình</option><option value="high">Cao</option><option value="critical">Nghiêm trọng</option></select>
+                  <select id="publicInvestmentProjectRiskOwner"><option value="">Người xử lý</option></select>
+                  <input id="publicInvestmentProjectRiskDue" type="date" aria-label="Hạn xử lý">
+                  <button id="addPublicInvestmentProjectRisk" class="ghost" type="button">Thêm vướng mắc</button>
+                </div>
+                <div id="publicInvestmentProjectRisks" class="public-project-risks"></div>
+              </section>
+
+              <section class="public-project-panel" data-public-project-panel="history">
+                <div class="public-project-panel-head"><div><h3>Nhật ký dự án</h3><p>Dấu vết được ghi tự động khi hồ sơ được lưu.</p></div></div>
+                <div id="publicInvestmentProjectHistory" class="public-project-history"></div>
+              </section>
+
+              <div class="form-actions public-project-form-actions">
+                <button id="savePublicInvestmentProject" type="submit">Lưu hồ sơ dự án</button>
+                <button id="startPublicInvestmentProject" class="ghost is-hidden" type="button">Bắt đầu thực hiện</button>
+                <button id="printPublicInvestmentProject" class="ghost is-hidden" type="button">In / Lưu PDF</button>
+                <button id="resetPublicInvestmentProject" class="ghost" type="button">Làm mới</button>
+              </div>
+            </form>
+          </div>
+        </section>
+        </section>
+
+      <section id="publicInvestmentAppraisalWorkspace" class="public-investment-workspace-panel" data-public-investment-workspace-panel="appraisal">
+        <div class="section-head appraisal-page-head">
+          <div>
+            <p class="eyebrow">Hồ sơ thẩm định</p>
+            <h3>Thẩm định dự án đầu tư công</h3>
+            <p class="section-note">Quản lý hồ sơ, checklist, ý kiến phối hợp và kết luận thẩm định theo đúng phạm vi được phân quyền.</p>
+          </div>
+          <button id="returnToPublicInvestmentProjects" class="ghost" type="button">Về danh mục dự án</button>
+        </div>
+        <div id="publicInvestmentAppraisalMetrics" class="appraisal-metrics" aria-live="polite"></div>
+        <div class="filter-row appraisal-toolbar">
+          <input id="publicInvestmentAppraisalSearch" type="search" placeholder="Tìm mã hồ sơ, tên dự án, nội dung thẩm định..." aria-label="Tìm hồ sơ thẩm định">
+          <select id="publicInvestmentAppraisalStageFilter" aria-label="Lọc theo giai đoạn thẩm định">
+            <option value="">Tất cả giai đoạn</option>
+            <option value="investment-policy">Chủ trương đầu tư</option>
+            <option value="investment-decision">Quyết định đầu tư</option>
+            <option value="adjustment">Điều chỉnh dự án</option>
+          </select>
+          <select id="publicInvestmentAppraisalStatusFilter" aria-label="Lọc theo trạng thái hồ sơ">
+            <option value="">Tất cả trạng thái</option>
+            <option value="draft">Đang chuẩn bị</option>
+            <option value="reviewing">Đang thẩm định</option>
+            <option value="supplement">Chờ bổ sung</option>
+            <option value="pending-approval">Chờ phê duyệt</option>
+            <option value="completed">Đã phê duyệt</option>
+            <option value="rejected">Không đạt</option>
+          </select>
+        </div>
+        <div id="publicInvestmentAppraisalList" class="appraisal-list"></div>
+
+        <section id="publicInvestmentAppraisalDialog" class="modal-backdrop is-hidden" aria-hidden="true">
+          <div class="modal-card appraisal-form-modal" role="dialog" aria-modal="true" aria-labelledby="publicInvestmentAppraisalDialogTitle">
+            <div class="section-head appraisal-dialog-head">
+              <div>
+                <p class="eyebrow">Hồ sơ thẩm định</p>
+                <h2 id="publicInvestmentAppraisalDialogTitle" data-dynamic-title>Tạo hồ sơ thẩm định</h2>
+              </div>
+              <button id="closePublicInvestmentAppraisalForm" class="ghost" type="button">Đóng</button>
+            </div>
+            <form id="publicInvestmentAppraisalForm" class="appraisal-form">
+              <input id="publicInvestmentAppraisalId" type="hidden">
+              <section class="appraisal-form-section">
+                <div class="appraisal-form-section-head"><span>01</span><div><h3>Tiếp nhận thẩm định</h3><p>Thông tin dự án lấy từ Hồ sơ dự án; chỉ nhập nội dung riêng của lần thẩm định.</p></div></div>
+                <div class="form-grid appraisal-overview-grid">
+                  <label class="wide">Dự án trong danh mục
+                    <select id="publicInvestmentAppraisalProjectId" required><option value="">Chọn dự án</option></select>
+                  </label>
+                  <div id="publicInvestmentAppraisalProjectSummary" class="appraisal-project-summary wide" aria-live="polite"></div>
+                  <input id="publicInvestmentAppraisalCode" type="hidden">
+                  <label>Giai đoạn thẩm định
+                    <select id="publicInvestmentAppraisalStage" required>
+                      <option value="investment-policy">Chủ trương đầu tư</option>
+                      <option value="investment-decision">Quyết định đầu tư</option>
+                      <option value="adjustment">Điều chỉnh dự án</option>
+                    </select>
+                  </label>
+                  <label class="wide">Tên hồ sơ / nội dung thẩm định
+                    <input id="publicInvestmentAppraisalTitle" required maxlength="240" placeholder="Thẩm định Báo cáo nghiên cứu khả thi...">
+                  </label>
+                  <input id="publicInvestmentAppraisalGroup" type="hidden">
+                  <input id="publicInvestmentAppraisalSector" type="hidden">
+                  <input id="publicInvestmentAppraisalAuthority" type="hidden">
+                  <input id="publicInvestmentAppraisalCapitalSource" type="hidden">
+                  <label>Ngày tiếp nhận
+                    <input id="publicInvestmentAppraisalReceivedDate" type="date" required>
+                  </label>
+                  <label>Thời hạn thẩm định
+                    <input id="publicInvestmentAppraisalDueDate" type="date" required>
+                  </label>
+                  <label>Trạng thái hồ sơ
+                    <select id="publicInvestmentAppraisalStatus"><option value="draft">Đang chuẩn bị</option><option value="reviewing">Đang thẩm định</option><option value="supplement">Chờ bổ sung</option><option value="pending-approval">Chờ phê duyệt</option><option value="completed" disabled>Đã phê duyệt</option><option value="rejected">Không đạt</option></select>
+                  </label>
+                  <label class="appraisal-construction-field"><span>Thành phần xây dựng</span><span class="inline-check"><input id="publicInvestmentAppraisalConstruction" type="checkbox"> Có cấu phần xây dựng</span></label>
+                </div>
+              </section>
+
+              <section class="appraisal-form-section">
+                <div class="appraisal-form-section-head"><span>02</span><div><h3>Phân công và liên kết</h3><p>Người xử lý, công việc và hồ sơ nguồn liên quan.</p></div></div>
+                <div class="form-grid appraisal-assignment-grid">
+                  <label>Chủ trì thẩm định
+                    <select id="publicInvestmentAppraisalLeadId" required><option value="">Chọn người chủ trì</option></select>
+                  </label>
+                  <label>Người phối hợp
+                    <select id="publicInvestmentAppraisalAssigneeIds" multiple size="4" aria-label="Người phối hợp thẩm định"></select>
+                  </label>
+                  <label>Công việc liên kết
+                    <select id="publicInvestmentAppraisalTaskId"><option value="">Không liên kết công việc</option></select>
+                  </label>
+                  <label>Hồ sơ nguồn trong Lưu trữ
+                    <select id="publicInvestmentAppraisalArchiveIds" multiple size="4" aria-label="Hồ sơ nguồn liên quan"></select>
+                  </label>
+                </div>
+              </section>
+
+              <section class="appraisal-form-section">
+                <div class="appraisal-form-section-head"><span>03</span><div><h3>Kết quả thẩm định</h3><p>Đánh giá nội dung và căn cứ chuyên môn; thông tin gốc của dự án không nhập lại.</p></div></div>
+                <div id="publicInvestmentAppraisalChecklist" class="appraisal-checklist"></div>
+              </section>
+
+              <section class="appraisal-form-section">
+                <div class="appraisal-form-section-head"><span>04</span><div><h3>Lấy ý kiến phối hợp</h3><p>Theo dõi đơn vị, người xử lý, thời hạn và nội dung phản hồi.</p></div></div>
+                <div class="appraisal-opinion-composer">
+                  <input id="publicInvestmentAppraisalOpinionUnit" maxlength="160" placeholder="Đơn vị cần lấy ý kiến">
+                  <select id="publicInvestmentAppraisalOpinionPerson"><option value="">Chọn người xử lý (tùy chọn)</option></select>
+                  <input id="publicInvestmentAppraisalOpinionDue" type="date" aria-label="Thời hạn phản hồi">
+                  <button id="addPublicInvestmentAppraisalOpinion" class="ghost" type="button">Thêm ý kiến</button>
+                </div>
+                <div id="publicInvestmentAppraisalOpinionList" class="appraisal-opinion-list"></div>
+              </section>
+
+              <section class="appraisal-form-section">
+                <div class="appraisal-form-section-head"><span>05</span><div><h3>Kết luận và lịch sử</h3><p>Tổng hợp nhận xét, kiến nghị và dấu vết xử lý hồ sơ.</p></div></div>
+                <label>Kết luận / kiến nghị
+                  <textarea id="publicInvestmentAppraisalConclusion" rows="5" maxlength="12000" placeholder="Nêu kết quả thẩm định, nội dung cần hoàn thiện và kiến nghị xử lý..."></textarea>
+                </label>
+                <div id="publicInvestmentAppraisalHistory" class="appraisal-history"></div>
+              </section>
+
+              <div class="form-actions appraisal-form-actions">
+                <button id="savePublicInvestmentAppraisal" type="submit">Lưu hồ sơ</button>
+                <button id="approvePublicInvestmentAppraisal" class="is-hidden" type="button">Phê duyệt thẩm định</button>
+                <button id="printPublicInvestmentAppraisal" class="ghost is-hidden" type="button">In / Lưu PDF</button>
+                <button id="resetPublicInvestmentAppraisal" class="ghost" type="button">Làm mới</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </section>
+      </section>
+
       <section id="department-evaluations" class="view">
         <div class="section-head">
           <div>
@@ -1539,6 +1845,10 @@
               <input id="accountCanManagePeople" type="checkbox">
               <span>Quản lý Nhân sự (thêm, sửa, xóa)</span>
             </label>
+            <label class="checkbox-field">
+              <input id="accountCanViewPublicInvestment" type="checkbox">
+              <span>Xem Quản lý dự án (không được chỉnh sửa)</span>
+            </label>
           </fieldset>
           <div class="form-actions wide">
             <button type="submit">Lưu tài khoản</button>
@@ -1599,7 +1909,28 @@
           </article>
           <article class="block">
             <h3>Công thức cá nhân</h3>
-            <p>Điểm từng tiêu chí = (Thực hiện / Kế hoạch) x Trọng số, tối đa 120% trọng số. KPI Tổng = KPI Cá Nhân x 80% + KPI Phòng x 20% + điểm khen thưởng/kỷ luật/tác phong.</p>
+            <h4>Trọng số nhiệm vụ của cá nhân</h4>
+            <p class="rules-math" role="math" aria-label="W i bằng w i chia tổng w j của n nhiệm vụ, nhân 100">
+              <var>W</var><sub>i</sub> =
+              <span class="rules-fraction"><span><var>w</var><sub>i</sub></span><span>∑<sub>j=1</sub><sup>n</sup> <var>w</var><sub>j</sub></span></span>
+              × 100
+            </p>
+            <ul class="rules-formula-definitions">
+              <li><var>W</var><sub>i</sub>: trọng số nhiệm vụ của cá nhân (%).</li>
+              <li><var>w</var><sub>i</sub>: trọng số gốc theo tiêu chí của vị trí đảm nhiệm.</li>
+              <li><var>n</var>: số nhiệm vụ gắn đúng tiêu chí KPI được giao trong kỳ.</li>
+            </ul>
+            <h4>Điểm KPI từng tiêu chí</h4>
+            <p class="rules-math" role="math" aria-label="P i bằng giá trị nhỏ hơn giữa T H i chia K H i và 120 phần trăm, nhân W i">
+              <var>P</var><sub>i</sub> = min(<span class="rules-fraction"><span><var>TH</var><sub>i</sub></span><span><var>KH</var><sub>i</sub></span></span>, 120%) × <var>W</var><sub>i</sub>
+            </p>
+            <ul class="rules-formula-definitions">
+              <li><var>TH</var><sub>i</sub>: kết quả thực hiện thực tế.</li>
+              <li><var>KH</var><sub>i</sub>: kết quả kế hoạch được giao.</li>
+              <li><var>W</var><sub>i</sub>: trọng số nhiệm vụ cá nhân; <var>P</var><sub>i</sub>: điểm đạt được.</li>
+            </ul>
+            <p>Các nhiệm vụ cùng tiêu chí được cộng theo trọng số sau chuẩn hóa. Chỉ tính khi tổng trọng số gốc và kế hoạch tương ứng lớn hơn 0; không chia cho 0. Công việc chưa xác định được tiêu chí KPI không được tự gán trọng số.</p>
+            <p>Áp dụng từ kỳ đánh giá 12/2026; các kỳ trước giữ nguyên cách tính và điểm đã lưu. KPI Tổng = KPI Cá Nhân × 80% + KPI Phòng × 20% + điểm khen thưởng/kỷ luật/tác phong.</p>
           </article>
           <article class="block">
             <h3>Xếp loại phòng</h3>
@@ -1881,7 +2212,7 @@
   <footer class="app-footer" aria-label="Thông tin bản quyền hệ thống">
     <span>© 2026 Ban Quản lý Dự án Đầu tư - Hạ tầng xã Phúc Thịnh. Bảo lưu mọi quyền.</span>
     <span class="app-creator">Nhà sáng tạo và phát triển hệ thống: Trần Duy Tùng</span>
-    <strong data-app-version>Phiên bản 3.4.119</strong>
+    <strong data-app-version>Phiên bản 3.5.13</strong>
   </footer>
 
   <section id="birthdayCelebration" class="birthday-celebration is-hidden" aria-hidden="true" aria-labelledby="birthdayCelebrationTitle">
@@ -2311,7 +2642,7 @@
         <span id="mobileUserMeta">Chức vụ / Phòng ban</span>
       </div>
       <button type="button" class="mobile-notification-bell" data-notification-toggle aria-label="Mở thông báo của Luna" title="Thông báo từ Luna">
-        <img class="notification-bell-shape" src="assets/notification-bell-glass.png?v=3.4.119" alt="" aria-hidden="true" decoding="async">
+        <img class="notification-bell-shape" src="assets/notification-bell-glass.png?v=3.5.13" alt="" aria-hidden="true" decoding="async">
         <span id="mobileNotificationUnreadCount" class="notification-bell-count is-hidden">0</span>
       </button>
       <button type="button" id="closeMobileMenuBtn" class="mobile-close-btn">✕</button>
@@ -2327,6 +2658,11 @@
       <button type="button" class="mobile-menu-item" data-view="archive">
         <svg class="nav-icon mobile-menu-icon" aria-hidden="true"><use href="#icon-archive"></use></svg>
         <span class="mobile-menu-text">Lưu Trữ</span>
+      </button>
+
+      <button type="button" class="mobile-menu-item" data-view="public-investment-projects">
+        <svg class="nav-icon mobile-menu-icon" aria-hidden="true"><use href="#icon-public-project"></use></svg>
+        <span class="mobile-menu-text">Quản lý dự án</span>
       </button>
 
       <button type="button" class="mobile-menu-item" data-view="department-evaluations">
@@ -2524,14 +2860,14 @@
     </aside>
     <button id="assistantLauncher" class="assistant-launcher" type="button" aria-label="Mở trợ lý Luna" aria-expanded="false" aria-controls="assistantPanel" title="Trên màn hình lớn, kéo hoặc dùng phím mũi tên để di chuyển">
       <span class="assistant-launcher-signal" aria-hidden="true"></span>
-      <img class="assistant-launcher-pose assistant-launcher-pose--idle" src="assets/luna-outfit-field.png?v=3.4.119" alt="" aria-hidden="true" draggable="false" decoding="async">
-      <img class="assistant-launcher-pose assistant-launcher-pose--listening" data-src="assets/virtual-assistant-listening.png?v=3.4.119" alt="" aria-hidden="true" draggable="false" decoding="async">
-      <img class="assistant-launcher-pose assistant-launcher-pose--thinking" data-src="assets/luna-research.webp?v=3.4.119" alt="" aria-hidden="true" draggable="false" decoding="async">
+      <img class="assistant-launcher-pose assistant-launcher-pose--idle" src="assets/luna-outfit-field.png?v=3.5.13" alt="" aria-hidden="true" draggable="false" decoding="async">
+      <img class="assistant-launcher-pose assistant-launcher-pose--listening" data-src="assets/virtual-assistant-listening.png?v=3.5.13" alt="" aria-hidden="true" draggable="false" decoding="async">
+      <img class="assistant-launcher-pose assistant-launcher-pose--thinking" data-src="assets/luna-research.webp?v=3.5.13" alt="" aria-hidden="true" draggable="false" decoding="async">
       <span class="assistant-launcher-name">Luna</span>
     </button>
     <button id="assistantMinimize" class="assistant-minimize" type="button" aria-label="Thu nhỏ trợ lý" title="Thu nhỏ trợ lý">×</button>
     <button id="assistantRestore" class="assistant-restore is-hidden" type="button" aria-label="Mở lại Luna" title="Mở lại Luna">
-      <img data-assistant-mini-src="assets/luna-outfit-field.png?v=3.4.119" alt="" aria-hidden="true" draggable="false" decoding="async">
+      <img data-assistant-mini-src="assets/luna-outfit-field.png?v=3.5.13" alt="" aria-hidden="true" draggable="false" decoding="async">
     </button>
     <section id="assistantPanel" class="assistant-panel is-hidden" data-placement="above" role="dialog" aria-modal="false" aria-labelledby="assistantTitle" aria-hidden="true">
       <header class="assistant-panel-head">
@@ -2705,10 +3041,12 @@
   </section>
 
   <!-- System data must load before the application runtime. -->
-  <script src="gpmb-workflow-data.js?v=3.4.119"></script>
-  <script src="work-calendar.js?v=3.4.119"></script>
-  <script src="virtual-assistant.js?v=3.4.119"></script>
-  <script src="script.js?v=3.4.119-privacy-io1"></script>
-  <script src="document-templates.js?v=3.4.119"></script>
+  <script src="gpmb-workflow-data.js?v=3.5.13"></script>
+  <script src="work-calendar.js?v=3.5.13"></script>
+  <script src="virtual-assistant.js?v=3.5.13"></script>
+  <script src="public-investment-projects.js?v=3.5.13"></script>
+  <script src="public-investment-appraisals.js?v=3.5.13"></script>
+  <script src="script.js?v=3.5.13-privacy-io1"></script>
+  <script src="document-templates.js?v=3.5.13"></script>
 </body>
 </html>

@@ -2913,6 +2913,47 @@ h3 {
   line-height: 1.55;
 }
 
+#rules .block h4 {
+  margin: 14px 0 4px;
+  font-size: .92rem;
+  color: var(--primary-dark);
+}
+
+#rules .rules-math {
+  margin: 6px 0 10px;
+  font-size: 1.12rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+#rules .rules-fraction {
+  display: inline-grid;
+  grid-template-rows: auto auto;
+  vertical-align: middle;
+  min-width: 42px;
+  margin: 0 2px;
+  text-align: center;
+  line-height: 1.15;
+}
+
+#rules .rules-fraction > span:first-child {
+  padding: 0 5px 3px;
+  border-bottom: 1px solid currentColor;
+}
+
+#rules .rules-fraction > span:last-child { padding: 3px 5px 0; }
+
+#rules .rules-formula-definitions {
+  margin: 4px 0 10px;
+  padding-left: 20px;
+}
+
+#rules .rules-formula-definitions li + li { margin-top: 3px; }
+
+@media (max-width: 380px) {
+  #rules .rules-math { font-size: 1rem; }
+}
+
 .help-layout {
   display: grid;
   grid-template-columns: minmax(280px, 0.62fr) minmax(480px, 1.38fr);
@@ -4119,8 +4160,8 @@ h3 {
 .module-toggle-main {
   min-width: 0;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: start;
   gap: 9px;
 }
 
@@ -4151,14 +4192,17 @@ h3 {
 }
 
 .module-toggle-status {
-  justify-self: end;
+  grid-column: 2;
+  justify-self: start;
+  max-width: 100%;
   padding: 4px 7px;
   border-radius: 999px;
   background: #e7f7f0;
   color: var(--good);
   font-size: 0.76rem;
   font-weight: 800;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .module-toggle-status.is-off {
@@ -14781,19 +14825,19 @@ html.is-authenticated #loginScreen,
   }
 }
 
-/* Full-bleed theme artwork with a soft wash under the brand text. */
+/* Header artwork from the current theme set. */
 .topbar {
-  height: 86px !important;
-  min-height: 86px !important;
-  max-height: 86px !important;
+  height: 76px !important;
+  min-height: 76px !important;
+  max-height: 76px !important;
   isolation: isolate;
-  overflow: visible !important;
+  overflow: hidden !important;
 }
 
 @media (max-width: 1320px) and (min-width: 769px) {
   .topbar {
     height: auto !important;
-    min-height: 86px !important;
+    min-height: 76px !important;
     max-height: none !important;
   }
 }
@@ -14817,8 +14861,8 @@ html.is-authenticated #loginScreen,
   inset: 0;
   z-index: 0;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: auto;
+  height: auto;
   pointer-events: none;
 }
 
@@ -14826,9 +14870,9 @@ html.is-authenticated #loginScreen,
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: fill;
+  object-fit: cover;
   object-position: center;
-  filter: saturate(1.12) contrast(1.04);
+  filter: saturate(0.92) brightness(1.02);
 }
 
 .topbar-visual-scene.is-theme-changing {
@@ -15578,4 +15622,309 @@ html.is-authenticated #loginScreen,
   .dashboard-daily-report-button {
     flex: 1 1 215px;
   }
+}
+/* Public investment appraisal - phase 1 */
+.appraisal-page-head {
+  align-items: flex-end;
+}
+
+.appraisal-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.appraisal-metric {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--primary);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.appraisal-metric span,
+.appraisal-metric small {
+  display: block;
+  color: var(--muted);
+}
+
+.appraisal-metric strong {
+  display: block;
+  margin: 3px 0;
+  color: var(--text);
+  font-size: 1.35rem;
+}
+
+.appraisal-toolbar {
+  grid-template-columns: minmax(280px, 1fr) minmax(190px, 0.34fr) minmax(180px, 0.3fr);
+  margin-bottom: 12px;
+}
+
+.appraisal-list {
+  display: grid;
+  gap: 10px;
+}
+
+.appraisal-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.appraisal-record-main {
+  min-width: 0;
+}
+
+.appraisal-record-kicker,
+.appraisal-record-meta,
+.appraisal-record-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.appraisal-record h3 {
+  margin: 5px 0 7px;
+  font-size: 1.06rem;
+}
+
+.appraisal-record-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.appraisal-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #edf4f6;
+  color: var(--primary-dark);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.appraisal-status[data-status="supplement"] { background: #fff4d9; color: #8a5700; }
+.appraisal-status[data-status="pending-approval"] { background: #eaf1fb; color: #254c82; }
+.appraisal-status[data-status="completed"] { background: #e3f7ed; color: #08734a; }
+.appraisal-status[data-status="rejected"] { background: #fee9e7; color: #a72820; }
+
+.appraisal-progress-bar {
+  width: min(360px, 100%);
+  height: 6px;
+  margin-top: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #dfe8ed;
+}
+
+.appraisal-progress-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.appraisal-form-modal {
+  box-sizing: border-box;
+  width: min(1180px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px);
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.appraisal-dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin: -20px -20px 0;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.appraisal-form {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.appraisal-form-section {
+  min-width: 0;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.appraisal-form-section-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.appraisal-form-section-head > span {
+  display: grid;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.appraisal-form-section-head h3,
+.appraisal-form-section-head p {
+  margin: 0;
+}
+
+.appraisal-form-section-head p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.appraisal-overview-grid,
+.appraisal-assignment-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.appraisal-project-summary {
+  display: grid;
+  gap: 4px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f5f8f9;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.appraisal-project-summary span { color: var(--muted); font-size: .86rem; }
+
+.appraisal-construction-field {
+  justify-content: space-between;
+}
+
+.appraisal-construction-field .inline-check {
+  min-height: 42px;
+}
+
+.appraisal-checklist {
+  display: grid;
+  gap: 8px;
+}
+
+.appraisal-checklist-group {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.appraisal-checklist-group > h4 {
+  margin: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #f2f7f8;
+  color: var(--primary-dark);
+  font-size: 0.94rem;
+}
+
+.appraisal-checklist-row {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) 170px minmax(260px, 0.9fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.appraisal-checklist-row:last-child { border-bottom: 0; }
+.appraisal-checklist-title strong,
+.appraisal-checklist-title small { display: block; }
+.appraisal-checklist-title small { margin-top: 2px; color: var(--muted); }
+.appraisal-checklist-row input,
+.appraisal-checklist-row select { width: 100%; }
+
+.appraisal-opinion-composer {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) 170px auto;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+
+.appraisal-opinion-list,
+.appraisal-history {
+  display: grid;
+  gap: 7px;
+}
+
+.appraisal-opinion-item,
+.appraisal-history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--primary);
+  background: #f4f8fa;
+}
+
+.appraisal-opinion-item p,
+.appraisal-history-item p { margin: 2px 0 0; color: var(--muted); }
+
+.appraisal-opinion-response {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.appraisal-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin: 0 -20px -20px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+@media (max-width: 900px) {
+  .appraisal-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .appraisal-toolbar,
+  .appraisal-overview-grid,
+  .appraisal-assignment-grid,
+  .appraisal-opinion-composer { grid-template-columns: 1fr 1fr; }
+  .appraisal-checklist-row { grid-template-columns: 1fr 150px; }
+  .appraisal-checklist-row > input { grid-column: 1 / -1; }
+}
+
+@media (max-width: 600px) {
+  .appraisal-page-head { align-items: stretch; }
+  .appraisal-page-head > button { width: 100%; }
+  .appraisal-metrics,
+  .appraisal-toolbar,
+  .appraisal-overview-grid,
+  .appraisal-assignment-grid,
+  .appraisal-opinion-composer,
+  .appraisal-checklist-row,
+  .appraisal-opinion-response { grid-template-columns: 1fr; }
+  .appraisal-record { grid-template-columns: 1fr; }
+  .appraisal-record-actions { justify-content: flex-start; }
+  .appraisal-checklist-row > input { grid-column: auto; }
+  .appraisal-form-modal { width: 100vw; max-height: 100dvh; border-radius: 0; }
 }

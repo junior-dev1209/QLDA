@@ -189,18 +189,17 @@
 
   const accountRole = (account = currentAccount?.()) => String(account?.role || "");
   const personIdForAccount = (account = currentAccount?.()) => String(account?.personId || currentPerson?.()?.id || "");
-  const departmentIdForAccount = (account = currentAccount?.()) => String(account?.departmentId || currentPerson?.()?.departmentId || "");
+  const departmentIdForAccount = (account = currentAccount?.()) => String(personById?.(account?.personId)?.departmentId || account?.departmentId || "");
   const recordById = (id) => (state.publicInvestmentProjects || []).find((record) => record.id === String(id || "")) || null;
 
   function canCreate(account = currentAccount?.()) {
     return Boolean(account && moduleIsAvailableToAccount?.("public-investment-projects", account)
-      && ["admin", "director", "manager", "deputy_manager", "section_head"].includes(accountRole(account)));
+      && (accountRole(account) === "admin" || publicInvestmentIsProjectStaff(account)));
   }
 
   function canManage(record, account = currentAccount?.()) {
     if (!account || !record) return false;
-    if (["admin", "director"].includes(accountRole(account))) return true;
-    return ["manager", "deputy_manager", "section_head"].includes(accountRole(account))
+    return accountRole(account) === "admin" || publicInvestmentIsProjectStaff(account)
       && String(record.departmentId || "") === departmentIdForAccount(account);
   }
 
@@ -211,13 +210,13 @@
 
   function canView(record, account = currentAccount?.()) {
     if (!account || !record || !moduleIsAvailableToAccount?.("public-investment-projects", account)) return false;
-    if (["admin", "director"].includes(accountRole(account))) return true;
-    if (["manager", "deputy_manager", "section_head"].includes(accountRole(account)) && String(record.departmentId || "") === departmentIdForAccount(account)) return true;
-    return assignedToRecord(record, account);
+    return publicInvestmentCanViewAll(account) || publicInvestmentIsProjectStaff(account)
+      || assignedToRecord(record, account);
   }
 
   function canEdit(record, account = currentAccount?.()) {
-    return canManage(record, account) || assignedToRecord(record, account);
+    return accountRole(account) === "admin" || publicInvestmentIsProjectStaff(account)
+      && (canManage(record, account) || assignedToRecord(record, account));
   }
 
   function onlineSupported() {
@@ -250,7 +249,7 @@
   function recordProgress(record) {
     const stages = normalizeStages(record?.stages);
     const stageScore = stages.reduce((total, item) => total + (item.status === "completed" ? 1 : item.status === "in-progress" ? 0.5 : 0), 0) / stages.length;
-    const checks = normalizeChecklist(record?.checklist);
+    const checks = effectiveChecklist(record, normalizeChecklist(record?.checklist));
     const checkScore = checks.filter((item) => ["pass", "na"].includes(item.status)).length / checks.length;
     return Math.round((stageScore * 0.65 + checkScore * 0.35) * 100);
   }
@@ -265,6 +264,41 @@
       gpmb: (state.gpmbWorkflows || []).filter((item) => String(item.projectId || "") === projectId),
       archives: (state.archiveRecords || []).filter((item) => String(item.projectId || "") === projectId || (item.projectName && (typeof projectCatalogNameKey === "function" ? projectCatalogNameKey(item.projectName) : String(item.projectName || "").toLowerCase()) === projectNameKey)),
     };
+  }
+
+  function appraisalPassed(record) {
+    if (record?.stage !== "investment-decision" || record?.status !== "completed" || !String(record.conclusion || "").trim()) return false;
+    const checks = new Map((record.checklist || []).map((item) => [item.id, item.status]));
+    return checks.size === 12 && [...checks.values()].includes("pass")
+      && [...checks.values()].every((status) => status === "pass" || status === "na");
+  }
+
+  function approvedAppraisal(projectId) {
+    return (state.publicInvestmentAppraisals || []).find((item) => String(item.projectId || "") === String(projectId || "") && appraisalPassed(item));
+  }
+
+  function projectAppraisalPassed(record) {
+    return Boolean(record?.appraisalGate?.passed || approvedAppraisal(record?.projectId));
+  }
+
+  function effectiveChecklist(record, checklist) {
+    const passed = projectAppraisalPassed(record);
+    return checklist.map((item) => item.id === "appraisal-result"
+      ? { ...item, status: passed ? "pass" : "pending" } : item);
+  }
+
+  function renderAppraisals(record) {
+    const container = $("publicInvestmentProjectAppraisals");
+    if (!container) return;
+    if (!record) {
+      container.innerHTML = '<p class="section-note">Lưu hồ sơ dự án trước khi lập hồ sơ thẩm định.</p>';
+      return;
+    }
+    const appraisals = projectLinks(record).appraisals;
+    const passed = projectAppraisalPassed(record);
+    container.innerHTML = `<div class="public-project-appraisal-gate" data-result="${passed ? "pass" : "pending"}"><strong>${passed ? "Đã thẩm định" : "Chưa đủ điều kiện triển khai"}</strong><span>${passed ? "Hồ sơ thẩm định quyết định đầu tư đã được phê duyệt." : "Cần hoàn tất checklist và kết luận, sau đó phê duyệt thẩm định trước khi triển khai."}</span></div>
+      ${appraisals.length ? appraisals.map((item) => `<article class="public-project-appraisal-item"><div><strong>${safe(item.code)} · ${safe(item.title)}</strong><span>${safe(item.status === "rejected" ? "Không đạt" : appraisalPassed(item) ? "Đã phê duyệt" : item.status === "pending-approval" ? "Chờ phê duyệt" : item.status === "completed" ? "Chưa đủ điều kiện" : "Đang xử lý")}</span></div><button class="ghost" type="button" data-public-project-appraisal-open="${safe(item.id)}">Mở hồ sơ</button></article>`).join("") : '<p class="section-note">Chưa có hồ sơ thẩm định cho dự án này.</p>'}
+      ${!appraisals.length && typeof canCreatePublicInvestmentAppraisal === "function" && canCreatePublicInvestmentAppraisal() ? '<button class="ghost" type="button" data-public-project-appraisal-create="1">Lập hồ sơ thẩm định</button>' : ""}`;
   }
 
   function renderMetrics(records) {
@@ -302,6 +336,13 @@
     const phaseFilter = $("publicInvestmentProjectPhaseFilter");
     if (phaseFilter && phaseFilter.options.length <= 1) phaseFilter.innerHTML = '<option value="">Tất cả giai đoạn</option>' + STAGES.map((stage) => `<option value="${stage.id}">${safe(stage.short)}</option>`).join("");
     const records = visibleRecords();
+    const managedIds = new Set((state.publicInvestmentProjects || []).map((item) => String(item.projectId || "")));
+    const unlinked = (state.publicInvestmentAppraisals || []).filter((item) => !managedIds.has(String(item.projectId || ""))).length;
+    const unlinkedButton = $("publicInvestmentUnlinkedAppraisals");
+    if (unlinkedButton) {
+      unlinkedButton.classList.toggle("is-hidden", !unlinked);
+      unlinkedButton.textContent = `Hồ sơ thẩm định chưa gắn quản lý dự án (${unlinked})`;
+    }
     renderMetrics((state.publicInvestmentProjects || []).filter((record) => canView(record)));
     $("openPublicInvestmentProjectForm")?.classList.toggle("is-hidden", !canCreate());
     if (!records.length) {
@@ -317,10 +358,10 @@
         <div class="public-project-record-main">
           <div class="public-project-record-title"><strong>${safe(record.code)}</strong><h3>${safe(record.projectName)}</h3><span class="public-project-status" data-status="${safe(record.status)}">${safe(projectStatusLabel(record.status))}</span><span class="public-project-phase-badge">${safe(phase.short)}</span></div>
           <div class="public-project-record-meta"><span>Phụ trách: ${safe(personById?.(record.managerId)?.name || "Chưa phân công")}</span><span>Kế hoạch: ${safe(formatDate?.(record.plannedStart) || "Chưa đặt")} - ${safe(formatDate?.(record.plannedEnd) || "Chưa đặt")}</span><span>Tổng mức đầu tư: ${safe(record.totalInvestment ? record.totalInvestment.toLocaleString("vi-VN") + " đ" : "Chưa cập nhật")}</span></div>
-          <div class="public-project-record-progress"><span>Hồ sơ ${progress}%</span><span>${links.tasks.length} công việc</span><span>${links.appraisals.length} hồ sơ thẩm định</span><span>${links.gpmb.length} đợt GPMB</span><span>${openRisks} vướng mắc mở</span></div>
+          <div class="public-project-record-progress"><span>Hồ sơ ${progress}%</span><span>${links.tasks.length} công việc</span><span>Thẩm định: ${projectAppraisalPassed(record) ? "Đã phê duyệt" : "Chưa phê duyệt"}</span><span>${links.gpmb.length} đợt GPMB</span><span>${openRisks} vướng mắc mở</span></div>
           <div class="public-project-progress-bar" aria-label="Tiến độ hồ sơ ${progress}%"><span style="width:${progress}%"></span></div>
         </div>
-        <div class="public-project-record-actions"><button class="ghost" type="button" data-public-project-print="${safe(record.id)}">Báo cáo</button><button type="button" data-public-project-open="${safe(record.id)}">${canEdit(record) ? "Cập nhật" : "Xem"}</button>${accountRole() === "admin" ? `<button class="danger ghost" type="button" data-public-project-delete="${safe(record.id)}">Xóa</button>` : ""}</div>
+        <div class="public-project-record-actions"><button class="ghost" type="button" data-public-project-print="${safe(record.id)}">Báo cáo</button><button class="ghost" type="button" data-public-project-appraisal="${safe(record.id)}">${projectAppraisalPassed(record) ? "Đã Thẩm định" : "Thẩm định"}</button><button type="button" data-public-project-open="${safe(record.id)}">${canEdit(record) ? "Cập nhật" : "Xem"}</button>${accountRole() === "admin" ? `<button class="danger ghost" type="button" data-public-project-delete="${safe(record.id)}">Xóa</button>` : ""}</div>
       </article>`;
     }).join("");
   }
@@ -373,12 +414,15 @@
       const value = values.get(template.id);
       const previousComplete = index === 0 || values.get(STAGES[index - 1].id)?.status === "completed";
       const locked = !previousComplete && value.status !== "completed";
-      const checks = checklistDrafts.filter((item) => CHECKLIST.find((templateItem) => templateItem.id === item.id)?.stageId === template.id);
+      const record = recordById($("publicInvestmentProjectId")?.value) || { projectId: $("publicInvestmentProjectCatalogId")?.value };
+      const checks = effectiveChecklist(record, checklistDrafts).filter((item) => CHECKLIST.find((templateItem) => templateItem.id === item.id)?.stageId === template.id);
       const passed = checks.filter((item) => ["pass", "na"].includes(item.status)).length;
-      const progress = checks.length ? Math.round(passed / checks.length * 100) : 0;
+      const progress = locked || value.status === "pending" ? 0
+        : value.status === "completed" ? 100
+        : checks.length ? Math.round(passed / checks.length * 100) : 0;
       return `<div class="public-project-stage" data-public-project-stage="${template.id}">
         <span class="public-project-stage-number">${String(index + 1).padStart(2, "0")}</span>
-        <div class="public-project-stage-title"><strong>${safe(template.title)}</strong><small>${locked ? "Chờ giai đoạn trước hoàn thành" : `${passed}/${checks.length} điều kiện pháp lý đạt`}</small><div class="public-project-stage-progress"><span style="width:${progress}%"></span></div></div>
+        <div class="public-project-stage-title"><strong>${safe(template.title)}</strong><small>${locked ? "Chờ giai đoạn trước hoàn thành" : `${passed}/${checks.length} điều kiện pháp lý đạt`}</small><div class="public-project-stage-progress" role="progressbar" aria-label="Tiến độ ${safe(template.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><span style="width:${progress}%"></span></div></div>
         <select aria-label="Trạng thái ${safe(template.title)}"${!editable || !managerEditable || locked ? " disabled" : ""}>${STAGE_STATUSES.map((status) => `<option value="${status}"${optionSelected(value.status, status)}>${safe(stageStatusLabel(status))}</option>`).join("")}</select>
         <input data-field="plannedStart" type="date" value="${safe(value.plannedStart)}" aria-label="Ngày bắt đầu ${safe(template.title)}"${!editable || !managerEditable ? " disabled" : ""}>
         <input data-field="plannedEnd" type="date" value="${safe(value.plannedEnd)}" aria-label="Ngày kết thúc ${safe(template.title)}"${!editable || !managerEditable ? " disabled" : ""}>
@@ -391,7 +435,9 @@
   function collectChecklist() {
     checklistDrafts = Array.from($("publicInvestmentProjectChecklist")?.querySelectorAll("[data-public-project-check]") || []).map((row) => ({
       id: row.dataset.publicProjectCheck,
-      status: row.querySelector("select")?.value || "pending",
+      status: row.dataset.publicProjectCheck === "appraisal-result"
+        ? checklistDrafts.find((item) => item.id === "appraisal-result")?.status || "pending"
+        : row.querySelector("select")?.value || "pending",
       note: row.querySelector("input")?.value || "",
       archiveRecordId: row.querySelector('[data-field="archive"]')?.value || "",
     }));
@@ -399,13 +445,15 @@
   }
 
   function renderChecklist(editable = true) {
-    const values = new Map(normalizeChecklist(checklistDrafts).map((item) => [item.id, item]));
+    const record = recordById($("publicInvestmentProjectId")?.value) || { projectId: $("publicInvestmentProjectCatalogId")?.value };
+    const values = new Map(effectiveChecklist(record, normalizeChecklist(checklistDrafts)).map((item) => [item.id, item]));
     const groups = new Map(STAGES.map((stage) => [stage.id, []]));
     CHECKLIST.forEach((item) => groups.get(item.stageId).push(item));
     const archives = (state.archiveRecords || []).map((item) => `<option value="${safe(item.id)}">${safe(item.title || item.name || "Hồ sơ")}</option>`).join("");
     $("publicInvestmentProjectChecklist").innerHTML = [...groups.entries()].map(([stageId, items]) => `<section class="public-project-check-group"><h4>${safe(stageById(stageId).title)}</h4>${items.map((template) => {
       const value = values.get(template.id);
-      return `<div class="public-project-check-row" data-public-project-check="${template.id}"><div><strong>${safe(template.title)}</strong><small>${safe(template.note)}</small></div><select aria-label="Kết quả ${safe(template.title)}"${!editable ? " disabled" : ""}>${CHECK_STATUSES.map((status) => `<option value="${status}"${optionSelected(value.status, status)}>${safe(checkStatusLabel(status))}</option>`).join("")}</select><div><input value="${safe(value.note)}" maxlength="3000" placeholder="Căn cứ / nội dung cần hoàn thiện" aria-label="Ghi chú ${safe(template.title)}"${!editable ? " disabled" : ""}><select class="is-hidden" data-field="archive" tabindex="-1"><option value="">Không liên kết</option>${archives}</select></div></div>`;
+      const derived = template.id === "appraisal-result";
+      return `<div class="public-project-check-row" data-public-project-check="${template.id}"><div><strong>${safe(template.title)}</strong><small>${derived ? "Tự động theo hồ sơ thẩm định quyết định đầu tư đã phê duyệt." : safe(template.note)}</small></div><select aria-label="Kết quả ${safe(template.title)}"${!editable || derived ? " disabled" : ""}>${CHECK_STATUSES.map((status) => `<option value="${status}"${optionSelected(value.status, status)}>${safe(checkStatusLabel(status))}</option>`).join("")}</select><div><input value="${safe(value.note)}" maxlength="3000" placeholder="Căn cứ / nội dung cần hoàn thiện" aria-label="Ghi chú ${safe(template.title)}"${!editable || derived ? " disabled" : ""}><select class="is-hidden" data-field="archive" tabindex="-1"><option value="">Không liên kết</option>${archives}</select></div></div>`;
     }).join("")}</section>`).join("");
     Array.from($("publicInvestmentProjectChecklist")?.querySelectorAll("[data-public-project-check]") || []).forEach((row) => {
       const value = values.get(row.dataset.publicProjectCheck);
@@ -494,13 +542,18 @@
   }
 
   function setTab(tabId) {
-    activeTab = ["overview", "stages", "legal", "schedule", "links", "risks", "history"].includes(tabId) ? tabId : "overview";
+    activeTab = ["overview", "stages", "appraisal", "legal", "schedule", "links", "risks", "history"].includes(tabId) ? tabId : "overview";
+    let selectedButton = null;
     document.querySelectorAll("[data-public-project-tab]").forEach((button) => {
       const active = button.dataset.publicProjectTab === activeTab;
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-selected", String(active));
+      if (active) selectedButton = button;
     });
     document.querySelectorAll("[data-public-project-panel]").forEach((panel) => panel.classList.toggle("is-active", panel.dataset.publicProjectPanel === activeTab));
+    if (!$('publicInvestmentProjectDialog')?.classList.contains('is-hidden')) {
+      selectedButton?.scrollIntoView({ block: 'nearest', inline: 'start' });
+    }
   }
 
   function resetForm() {
@@ -522,11 +575,14 @@
     renderRisks(true);
     renderHistory();
     renderLinks(null);
+    renderAppraisals(null);
     $("publicInvestmentProjectMilestoneStage").innerHTML = STAGES.map((stage) => `<option value="${stage.id}">${safe(stage.short)}</option>`).join("");
     $("publicInvestmentProjectPlannedStart").value = currentIsoDate();
     $("publicInvestmentProjectStatus").value = "draft";
+    $("publicInvestmentProjectStatus").querySelector('[value="active"]').disabled = true;
+    $("publicInvestmentProjectDetails").open = false;
     $("publicInvestmentProjectDialogTitle").textContent = "Khởi tạo hồ sơ dự án";
-    $("publicInvestmentProjectDialogNote").textContent = "Một nguồn dữ liệu xuyên suốt vòng đời dự án.";
+    $("publicInvestmentProjectDialogNote").textContent = "";
     $("printPublicInvestmentProject")?.classList.add("is-hidden");
     setTab("overview");
   }
@@ -543,6 +599,8 @@
     }
     $("savePublicInvestmentProject")?.classList.toggle("is-hidden", !editable);
     $("resetPublicInvestmentProject")?.classList.toggle("is-hidden", Boolean(record) || !editable);
+    $("startPublicInvestmentProject")?.classList.toggle("is-hidden", !record || !managerEditable || ["active", "completed"].includes(record.status));
+    $("publicInvestmentProjectStatus").querySelector('[value="active"]').disabled = !record || record.status !== "active";
     renderStages(editable, managerEditable);
     renderChecklist(editable);
     renderMilestones(editable);
@@ -550,16 +608,17 @@
     ["publicInvestmentProjectMilestoneTitle", "publicInvestmentProjectMilestoneStage", "publicInvestmentProjectMilestoneOwner", "publicInvestmentProjectMilestoneDue", "addPublicInvestmentProjectMilestone", "publicInvestmentProjectRiskTitle", "publicInvestmentProjectRiskLevel", "publicInvestmentProjectRiskOwner", "publicInvestmentProjectRiskDue", "addPublicInvestmentProjectRisk"].forEach((id) => { if ($(id)) $(id).disabled = !editable; });
   }
 
-  function openForm(recordId = "") {
+  function openForm(recordId = "", initialTab = "overview") {
     if (!onlineSupported()) {
       showSystemToast?.("Máy chủ chưa hỗ trợ quản lý dự án", "Cần triển khai migration và Edge Function phiên bản mới trước khi lưu hồ sơ online.", { tone: "warning", duration: 10000 });
       return;
     }
     const record = recordById(recordId);
     if (record && !canView(record)) return showSystemToast?.("Không có quyền xem hồ sơ", "Dự án nằm ngoài phạm vi tài khoản hiện tại.", { tone: "warning" });
-    if (!record && !canCreate()) return showSystemToast?.("Không có quyền khởi tạo", "Chỉ Ban lãnh đạo và cấp quản lý được khởi tạo hồ sơ dự án.", { tone: "warning" });
+    if (!record && !canCreate()) return showSystemToast?.("Không có quyền khởi tạo", "Chỉ nhân sự Phòng Dự án 1 hoặc Dự án 2 được khởi tạo hồ sơ dự án.", { tone: "warning" });
     resetForm();
     if (record) {
+      $("publicInvestmentProjectDetails").open = true;
       renderCatalogOptions(record.projectId);
       renderPersonOptions(record);
       renderArchiveOptions(record.archiveRecordIds);
@@ -585,16 +644,27 @@
       riskDrafts = normalizeRisks(record.risks);
       historyDrafts = normalizeHistory(record.history);
       renderLinks(record);
+      renderAppraisals(record);
       renderHistory();
       $("publicInvestmentProjectDialogTitle").textContent = canEdit(record) ? "Cập nhật hồ sơ dự án" : "Chi tiết hồ sơ dự án";
       $("publicInvestmentProjectDialogNote").textContent = `${record.code} · ${record.projectName}`;
       $("printPublicInvestmentProject")?.classList.remove("is-hidden");
     }
     setFormEditable(record);
+    if (record && initialTab === "appraisal") setTab("appraisal");
     openModal?.("publicInvestmentProjectDialog");
+    requestAnimationFrame(() => {
+      if (!$('publicInvestmentProjectDialog')?.classList.contains('is-hidden')) setTab(activeTab);
+    });
   }
 
-  function validateGates(stages, checklist) {
+  function validateGates(stages, checklist, projectId, previous) {
+    const oldStages = new Map(normalizeStages(previous?.stages).map((item) => [item.id, item.status]));
+    const oldChecks = new Map(normalizeChecklist(previous?.checklist).map((item) => [item.id, item.status]));
+    const enteringPostAppraisal = stages.some((item) => ["appraisal", "implementation-preparation", "implementation", "handover", "settlement"].includes(item.id)
+      && (item.id === "appraisal" ? item.status === "completed" : ["in-progress", "completed", "blocked"].includes(item.status))
+      && oldStages.get(item.id) !== item.status);
+    if (enteringPostAppraisal && !projectAppraisalPassed(previous || { projectId })) return "Dự án chưa có kết quả thẩm định đạt. Hoàn tất hồ sơ thẩm định trước khi chuyển sang chuẩn bị thực hiện hoặc thi công.";
     for (let index = 0; index < stages.length; index += 1) {
       const stage = stages[index];
       if (index > 0 && ["in-progress", "completed", "blocked"].includes(stage.status) && stages[index - 1].status !== "completed") {
@@ -602,14 +672,16 @@
       }
       if (stage.status === "completed") {
         const required = checklist.filter((item) => CHECKLIST.find((template) => template.id === item.id)?.stageId === stage.id);
-        if (required.some((item) => !["pass", "na"].includes(item.status))) return `Chưa thể hoàn thành “${stageById(stage.id).title}” vì còn điều kiện pháp lý chưa đạt.`;
+        if (required.some((item) => item.id === "appraisal-result" && oldStages.get(stage.id) === "completed"
+          && oldChecks.get(item.id) === checklistDrafts.find((saved) => saved.id === item.id)?.status
+          ? false : !["pass", "na"].includes(item.status))) return `Chưa thể hoàn thành “${stageById(stage.id).title}” vì còn điều kiện pháp lý chưa đạt.`;
       }
       if (stage.plannedStart && stage.plannedEnd && stage.plannedEnd < stage.plannedStart) return `Thời gian của “${stageById(stage.id).title}” chưa hợp lệ.`;
     }
     return "";
   }
 
-  function save() {
+  function save(start = false) {
     const existing = recordById($("publicInvestmentProjectId").value);
     if (existing && !canEdit(existing)) return;
     if (!existing && !canCreate()) return;
@@ -627,11 +699,25 @@
     }
     const stages = collectStages();
     const checklist = collectChecklist();
-    const gateError = validateGates(stages, checklist);
+    const derivedChecklist = effectiveChecklist(existing || { projectId: project.id }, checklist);
+    const gateError = validateGates(stages, derivedChecklist, project.id, existing);
     if (gateError) {
       showSystemToast?.("Chưa thể lưu giai đoạn", gateError, { tone: "warning", duration: 9000 });
-      setTab("legal");
+      setTab(gateError.includes("thẩm định") ? "appraisal" : "legal");
       return;
+    }
+    const requestedStatus = start ? "active" : $("publicInvestmentProjectStatus").value;
+    if (requestedStatus === "active" && existing?.status !== "active") {
+      const ready = existing && canManage(existing) && projectAppraisalPassed(existing)
+        && ["preparation", "appraisal"].every((id) => stages.find((item) => item.id === id)?.status === "completed")
+        && derivedChecklist.find((item) => item.id === "investment-decision")?.status === "pass"
+        && $("publicInvestmentProjectDecisionNo").value.trim() && $("publicInvestmentProjectDecisionDate").value;
+      if (!ready) {
+        showSystemToast?.("Chưa thể bắt đầu thực hiện", "Cần thẩm định được phê duyệt, hai giai đoạn đầu hoàn thành, quyết định đầu tư đã xác nhận và đủ số/ngày quyết định.", { tone: "warning", duration: 9000 });
+        setTab("stages");
+        $("publicInvestmentProjectDetails").open = true;
+        return;
+      }
     }
     const account = currentAccount?.();
     const timestamp = new Date().toISOString();
@@ -642,13 +728,13 @@
       return;
     }
     const participants = Array.from($("publicInvestmentProjectParticipantIds")?.selectedOptions || []).map((option) => option.value).filter((id) => id && id !== manager.id);
-    const action = existing ? "Cập nhật hồ sơ dự án" : "Khởi tạo hồ sơ dự án";
+    const action = start ? "Bắt đầu thực hiện dự án" : existing ? "Cập nhật hồ sơ dự án" : "Khởi tạo hồ sơ dự án";
     const candidate = {
       ...(existing || {}),
       id: existing?.id || makeId("public-investment-project"),
       projectId: project.id,
       code,
-      status: $("publicInvestmentProjectStatus").value,
+      status: requestedStatus,
       projectGroup: $("publicInvestmentProjectGroup").value,
       sector: $("publicInvestmentProjectSector").value,
       investor: $("publicInvestmentProjectInvestor").value,
@@ -668,7 +754,7 @@
       checklist,
       milestones: collectMilestones(),
       risks: collectRisks(),
-      history: [...historyDrafts, { id: makeId("project-history"), action, details: `${projectStatusLabel($("publicInvestmentProjectStatus").value)} · Tiến độ hồ sơ ${recordProgress({ stages, checklist })}%`, createdAt: timestamp, createdBy: account?.displayName || account?.username || "", createdById: account?.id || "" }],
+      history: [...historyDrafts, { id: makeId("project-history"), action, details: `${projectStatusLabel(requestedStatus)} · Tiến độ hồ sơ ${recordProgress({ projectId: project.id, stages, checklist })}%`, createdAt: timestamp, createdBy: account?.displayName || account?.username || "", createdById: account?.id || "" }],
       createdAt: existing?.createdAt || timestamp,
       createdBy: existing?.createdBy || account?.displayName || account?.username || "",
       createdById: existing?.createdById || account?.id || "",
@@ -705,7 +791,7 @@
     const report = window.open("", "_blank", "width=1100,height=800");
     if (!report) return showSystemToast?.("Không thể mở báo cáo", "Trình duyệt đang chặn cửa sổ báo cáo.", { tone: "warning" });
     const stages = normalizeStages(record.stages);
-    const checks = normalizeChecklist(record.checklist);
+    const checks = effectiveChecklist(record, normalizeChecklist(record.checklist));
     report.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${safe(record.code)} - Hồ sơ dự án</title><style>body{font-family:Arial,sans-serif;color:#17283a;margin:28px;line-height:1.45}h1{font-size:24px;margin:4px 0}h2{font-size:17px;margin-top:24px;border-bottom:1px solid #b9c9d4;padding-bottom:5px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;margin-top:18px}.meta div{border-bottom:1px dotted #ccd6dd;padding:4px 0}table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}th,td{border:1px solid #bccbd5;padding:7px;text-align:left;vertical-align:top}th{background:#edf4f6}.footer{margin-top:30px;text-align:right}@media print{body{margin:12mm}}</style></head><body><p>PHÂN HỆ QUẢN LÝ DỰ ÁN ĐẦU TƯ CÔNG</p><h1>HỒ SƠ DỰ ÁN SỐ</h1><strong>${safe(record.projectName)}</strong><div class="meta"><div>Mã dự án: <b>${safe(record.code)}</b></div><div>Trạng thái: <b>${safe(projectStatusLabel(record.status))}</b></div><div>Giai đoạn: ${safe(stageById(record.phase).title)}</div><div>Tiến độ hồ sơ: ${recordProgress(record)}%</div><div>Người phụ trách: ${safe(personById?.(record.managerId)?.name || "")}</div><div>Tổng mức đầu tư: ${safe(record.totalInvestment ? record.totalInvestment.toLocaleString("vi-VN") + " đồng" : "Chưa cập nhật")}</div><div>Công việc liên kết: ${links.tasks.length}</div><div>Hồ sơ thẩm định: ${links.appraisals.length}</div></div><h2>Giai đoạn thực hiện</h2><table><thead><tr><th>Giai đoạn</th><th>Trạng thái</th><th>Kế hoạch</th><th>Ghi chú</th></tr></thead><tbody>${stages.map((item) => `<tr><td>${safe(stageById(item.id).title)}</td><td>${safe(stageStatusLabel(item.status))}</td><td>${safe(formatDate?.(item.plannedStart) || "")} - ${safe(formatDate?.(item.plannedEnd) || "")}</td><td>${safe(item.note)}</td></tr>`).join("")}</tbody></table><h2>Điều kiện pháp lý</h2><table><thead><tr><th>Nội dung</th><th>Kết quả</th><th>Ghi chú</th></tr></thead><tbody>${CHECKLIST.map((template) => { const item = checks.find((value) => value.id === template.id); return `<tr><td>${safe(template.title)}</td><td>${safe(checkStatusLabel(item?.status))}</td><td>${safe(item?.note || "")}</td></tr>`; }).join("")}</tbody></table><h2>Vướng mắc đang mở</h2><ul>${(record.risks || []).filter((item) => item.status !== "resolved").map((item) => `<li><b>${safe(riskLevelLabel(item.level))}</b> · ${safe(item.title)} · ${safe(personById?.(item.ownerId)?.name || "Chưa phân công")}</li>`).join("") || "<li>Không có</li>"}</ul><p class="footer">Người xuất: ${safe(currentAccount?.()?.displayName || "")}<br>${safe(formatDateTime?.(new Date().toISOString()) || "")}</p></body></html>`);
     report.document.close();
     report.onafterprint = () => report.close();
@@ -713,10 +799,13 @@
   }
 
   function bindEvents() {
+    const appraisalDialog = $("publicInvestmentAppraisalDialog");
+    if (appraisalDialog && appraisalDialog.parentElement !== document.body) document.body.appendChild(appraisalDialog);
     $("openPublicInvestmentProjectForm")?.addEventListener("click", () => openForm());
     $("closePublicInvestmentProjectForm")?.addEventListener("click", () => closeModal?.("publicInvestmentProjectDialog"));
     $("publicInvestmentProjectDialog")?.addEventListener("click", (event) => { if (event.target === $("publicInvestmentProjectDialog")) closeModal?.("publicInvestmentProjectDialog"); });
     $("publicInvestmentProjectForm")?.addEventListener("submit", (event) => { event.preventDefault(); save(); });
+    $("startPublicInvestmentProject")?.addEventListener("click", () => save(true));
     $("resetPublicInvestmentProject")?.addEventListener("click", resetForm);
     $("printPublicInvestmentProject")?.addEventListener("click", () => printReport($("publicInvestmentProjectId").value));
     document.querySelector(".public-project-tabs")?.addEventListener("click", (event) => {
@@ -770,6 +859,8 @@
       if (openButton) return openForm(openButton.dataset.publicProjectOpen);
       const printButton = event.target.closest("[data-public-project-print]");
       if (printButton) return printReport(printButton.dataset.publicProjectPrint);
+      const appraisalButton = event.target.closest("[data-public-project-appraisal]");
+      if (appraisalButton) return openForm(appraisalButton.dataset.publicProjectAppraisal, "appraisal");
       const deleteButton = event.target.closest("[data-public-project-delete]");
       if (deleteButton) removeRecord(deleteButton.dataset.publicProjectDelete);
     });
@@ -779,6 +870,14 @@
       closeModal?.("publicInvestmentProjectDialog");
       switchView?.(button.dataset.publicProjectOpenView);
     });
+    $("publicInvestmentProjectAppraisals")?.addEventListener("click", (event) => {
+      const open = event.target.closest("[data-public-project-appraisal-open]");
+      const create = event.target.closest("[data-public-project-appraisal-create]");
+      if (!open && !create) return;
+      openPublicInvestmentAppraisalFormDialog?.(open?.dataset.publicProjectAppraisalOpen || "", $("publicInvestmentProjectCatalogId").value);
+    });
+    $("publicInvestmentUnlinkedAppraisals")?.addEventListener("click", () => switchView?.("public-investment-appraisal"));
+    $("returnToPublicInvestmentProjects")?.addEventListener("click", () => setPublicInvestmentWorkspace?.("projects"));
     ["publicInvestmentProjectSearch", "publicInvestmentProjectPhaseFilter", "publicInvestmentProjectStatusFilter"].forEach((id) => $(id)?.addEventListener(id.endsWith("Search") ? "input" : "change", render));
   }
 
@@ -789,6 +888,10 @@
     render,
     open: openForm,
     canCreate,
+    refreshAppraisal: () => {
+      renderAppraisals(recordById($("publicInvestmentProjectId")?.value));
+      render();
+    },
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindEvents, { once: true });
