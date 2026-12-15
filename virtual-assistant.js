@@ -1211,6 +1211,15 @@
     quickNoticeQueue.length = 0;
   }
 
+  function lunaNoticeSource(item) {
+    const targetType = String(item?.targetType || "");
+    const category = String(item?.category || "");
+    const id = String(item?.id || "");
+    if (targetType === "bulletin" || targetType === "luna-announcement") return "board";
+    if (category === "task" || category === "calendar" || targetType === "task" || targetType === "calendar" || id.startsWith("luna-greeting:")) return "work";
+    return "system";
+  }
+
   function presentQuickNotice(notice) {
     quickNoticeItem = notice;
     if (quickNoticeText) {
@@ -1219,6 +1228,7 @@
         : notice.message ? `${notice.title}: ${notice.message}` : notice.title;
     }
     if (!quickNotice) return;
+    quickNotice.dataset.source = lunaNoticeSource(notice);
     quickNotice.dataset.priority = ["warning", "danger", "success"].includes(notice.priority) ? notice.priority : "info";
     quickNotice.classList.remove("is-hidden");
     window.requestAnimationFrame(positionQuickNotice);
@@ -1295,7 +1305,7 @@
     const action = item.targetType && item.targetId
       ? `<button type="button" data-assistant-open-notification="${escapeHtml(item.id)}">Mở nội dung</button>`
       : "";
-    return `<p><strong>${escapeHtml(item.title || "Thông báo")}</strong><br>${escapeHtml(item.message || "")}</p>${action}`;
+    return `<div class="assistant-notification-message" data-source="${lunaNoticeSource(item)}"><p><strong>${escapeHtml(item.title || "Thông báo")}</strong><br>${escapeHtml(item.message || "")}</p>${action}</div>`;
   }
 
   function openAssistantNotificationTarget(item) {
@@ -1319,6 +1329,7 @@
       title: String(item.title || "Thông báo hệ thống"),
       message: String(item.message || ""),
       priority: String(item.priority || "info"),
+      category: String(item.category || ""),
       targetType: String(item.targetType || ""),
       targetId: String(item.targetId || ""),
       messageOnly: item.messageOnly === true,
@@ -1341,7 +1352,7 @@
     const unread = items.filter((item) => !item.readAt);
     const latest = items.slice(0, 8);
     const content = latest.length
-      ? `<p>${unread.length ? `Có <strong>${unread.length}</strong> thông báo chưa đọc.` : "Các thông báo gần đây:"}</p><ul class="assistant-notification-list">${latest.map((item) => `<li><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.message)}</span>${item.targetType && item.targetId ? `<button type="button" data-assistant-open-notification="${escapeHtml(item.id)}">Mở</button>` : ""}</li>`).join("")}</ul>${unread.length ? '<button type="button" data-assistant-mark-notifications-read>Đánh dấu đã đọc</button>' : ""}`
+      ? `<p>${unread.length ? `Có <strong>${unread.length}</strong> thông báo chưa đọc.` : "Các thông báo gần đây:"}</p><ul class="assistant-notification-list">${latest.map((item) => `<li data-source="${lunaNoticeSource(item)}"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.message)}</span>${item.targetType && item.targetId ? `<button type="button" data-assistant-open-notification="${escapeHtml(item.id)}">Mở</button>` : ""}</li>`).join("")}</ul>${unread.length ? '<button type="button" data-assistant-mark-notifications-read>Đánh dấu đã đọc</button>' : ""}`
       : `Hiện chưa có thông báo mới ạ. Em sẽ nhắc ${assistantUserProfile(currentAccount()).pronoun} tại đây khi có lịch, công việc hoặc tin mới liên quan.`;
     appendMessage("assistant", content, { html: true });
   }
